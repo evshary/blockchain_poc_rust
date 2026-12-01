@@ -53,6 +53,7 @@ jobs:
       - name: Create Documentation
         run: |
           cargo doc --no-deps --all-features
-      - name: Run doc tests
-        run: |
-          cargo test
+      - name: Test blockchain rules and TCP framing
+        run: cargo test --locked --bin blockchain_poc
+      - name: Test TCP and Zenoh synchronization
+        run: cargo test --locked --test transport
