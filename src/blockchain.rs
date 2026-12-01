@@ -205,6 +205,18 @@ mod tests {
     }
 
     #[test]
+    fn rejects_a_matching_hash_below_the_required_difficulty() {
+        let mut chain = Blockchain::new();
+        chain.mine_next_block("alice", None, Vec::new());
+        let block = &mut chain.0[1];
+        while block.hash.starts_with("000") {
+            block.nonce += 1;
+            block.hash = crate::consensus::block_hash(block);
+        }
+        assert!(!chain.validate());
+    }
+
+    #[test]
     fn rejects_wrong_parent_even_with_valid_work() {
         let mut chain = Blockchain::new();
         chain.mine_next_block("alice", None, Vec::new());

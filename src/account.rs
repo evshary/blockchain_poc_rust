@@ -196,6 +196,20 @@ mod tests {
     use crate::{blockchain::Blockchain, transaction::Transaction};
 
     #[test]
+    fn rejects_a_mined_block_with_an_invalid_transaction_signature() {
+        let wallet = Account::new("alice".to_owned());
+        let mut chain = Blockchain::new();
+        chain.mine_next_block(&wallet.address, None, Vec::new());
+
+        let mut tx = Transaction::signed(&wallet, "bob", 20, 1);
+        tx.receiver = "carol".to_owned();
+        chain.mine_next_block("miner", None, vec![tx]);
+
+        assert!(crate::consensus::verify_proof_of_work(chain.tip()));
+        assert!(!chain.validate());
+    }
+
+    #[test]
     fn queues_signed_transfers_in_order_and_reserves_funds() {
         let wallet = Account::new("alice".to_owned());
         let mut chain = Blockchain::new();

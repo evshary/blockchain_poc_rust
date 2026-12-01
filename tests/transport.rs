@@ -146,20 +146,24 @@ async fn check_signed_transfer(transport: &str) {
     let mut output = BufReader::new(observer.stdout.take().unwrap());
     assert_eq!(wait_for_line(&mut output, "Balance bob: ").await, "0");
 
-    let sent = node(transport)
-        .current_dir(&directory.0)
-        .args([
+    let send = |sequence: &str| {
+        let mut command = node(transport);
+        command.current_dir(&directory.0).args([
             "send-transaction",
             "alice",
             "bob",
             "15",
-            "1",
+            sequence,
             "--connect",
             &address,
-        ])
-        .output()
-        .await
-        .unwrap();
+        ]);
+        command
+    };
+    let rejected = send("2").output().await.unwrap();
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("unexpected transaction sequence"));
+
+    let sent = send("1").output().await.unwrap();
     assert!(
         sent.status.success(),
         "{}",
@@ -169,7 +173,9 @@ async fn check_signed_transfer(transport: &str) {
         String::from_utf8_lossy(&sent.stdout).trim(),
         "Transaction queued for the next block"
     );
-    wait_for_line(&mut output, "Balance bob: 15").await;
+    assert!(wait_for_line(&mut output, "Balance bob: 15")
+        .await
+        .is_empty());
 }
 
 #[tokio::test]
@@ -262,8 +268,7 @@ async fn miner_requeues_a_transfer_from_an_abandoned_branch() {
         .status
         .success());
 
-    let address = available_address().await.to_string();
-    let mut shared = start_branch(&directory, &address, "a.json", "1");
+    let mut shared = start_branch(&directory, "127.0.0.1:0", "a.json", "1");
     wait_for_line(
         BufReader::new(shared.stdout.take().unwrap()),
         "Mined height=1 hash=",
@@ -272,9 +277,9 @@ async fn miner_requeues_a_transfer_from_an_abandoned_branch() {
     shared.kill().await.unwrap();
     fs::copy(directory.0.join("a.json"), directory.0.join("b.json")).unwrap();
 
-    let mut first = start_branch(&directory, &address, "a.json", "3");
+    let mut first = start_branch(&directory, "127.0.0.1:0", "a.json", "3");
     let mut first_output = BufReader::new(first.stdout.take().unwrap());
-    wait_for_line(&mut first_output, "TCP listening on ").await;
+    let address = wait_for_line(&mut first_output, "TCP listening on ").await;
     let sent = node("tcp")
         .current_dir(&directory.0)
         .args([
@@ -303,10 +308,7 @@ async fn miner_requeues_a_transfer_from_an_abandoned_branch() {
     let mut observation = BufReader::new(observer.stdout.take().unwrap());
     wait_for_line(&mut observation, "Synced height=4 hash=").await;
     assert_eq!(wait_for_line(&mut observation, "Balance bob: ").await, "15");
-    let other_address = available_address().await.to_string();
-    first.kill().await.unwrap();
-
-    let mut second = start_branch(&directory, &other_address, "b.json", "4");
+    let mut second = start_branch(&directory, "127.0.0.1:0", "b.json", "4");
     let other_tip = wait_for_line(
         BufReader::new(second.stdout.take().unwrap()),
         "Mined height=5 hash=",
@@ -349,6 +351,7 @@ async fn miner_requeues_a_transfer_from_an_abandoned_branch() {
         );
     }
 
+    first.kill().await.unwrap();
     let mut adopted = node("tcp")
         .current_dir(&directory.0)
         .args([
