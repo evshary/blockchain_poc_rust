@@ -1,33 +1,45 @@
-# BlockChain POC in Rust
+# Rust 區塊鏈模擬
 
-This is a simple POC for blockchain concept in Rust.
+用一個礦工和一個觀察節點，看看交易怎麼進入區塊、區塊怎麼接成鏈，以及另一台節點怎麼驗證收到的資料。以下指令使用示範地址 `alice` 和 `bob`，可以直接執行。
 
-## Usage
+## 先用 TCP 跑一次
 
-* Build
+在第一個終端機啟動礦工。
 
-```shell
-cargo build
+```sh
+cargo run -- --transport tcp run-miner --blocks 5 --recipient bob
 ```
 
-* Run
+在第二個終端機啟動觀察節點。
 
-```shell
-./target/debug/blockchain_poc
+```sh
+cargo run -- --transport tcp follow --balance bob
 ```
 
-## For development
+礦工每挖出一個區塊，就會印出高度、`hash`、`prev_hash` 和 `nonce`。試著比對高度 2 的 `prev_hash` 和高度 1 的 `hash`，以及同一高度在兩個終端機上的 `hash`。每個挖出的雜湊都以 `000` 開頭。礦工每個區塊獲得 50 單位，其中 10 單位轉給 Bob，所以觀察節點在高度 5 會印出 `Balance bob: 50`。
 
-* Install pre-commit
+礦工挖完後仍會提供完整快照，可以等到高度 5 再啟動觀察節點，看看它如何直接同步到最新高度。
 
-```shell
-pre-commit install --install-hooks
+## 換成 Zenoh 再跑一次
+
+按 Ctrl+C 停止兩個節點。在兩條指令把 `--transport tcp` 改成 `--transport zenoh`，再依同樣順序啟動。
+
+```sh
+cargo run -- --transport zenoh run-miner --blocks 5 --recipient bob
 ```
 
-## TODO
+```sh
+cargo run -- --transport zenoh follow --balance bob
+```
 
-* Add protobuf
-* Able to communicate with other node
-* Support Zenoh
-* Write tutorial
-* Support PoS
+兩種方式都預設使用 `127.0.0.1:8080`。需要自訂位址時，礦工加上 `--listen IP:PORT`，觀察節點加上 `--connect IP:PORT`。TCP 觀察節點定期連線取快照。Zenoh 觀察節點連上礦工後訂閱快照，由礦工定期發布。兩個模式使用同一套鏈驗證規則，重新跑一輪時，每輪各自驗證自己的區塊與餘額。
+
+## 程式碼導覽
+
+- [挖出並串接區塊](src/blockchain.rs) 的 `mine_next_block` 將獎勵與示範轉帳放進區塊，並帶入前一個區塊的雜湊。
+- [計算與驗證工作量證明](src/consensus.rs) 的 `find_proof_of_work` 逐個嘗試 nonce。收到區塊的節點只需使用區塊已有的 nonce 重算一次。
+- [傳送與接收鏈快照](src/connection.rs) 的 `serve` 和 `follow` 根據 `--transport` 選擇通訊方式，再由共同的 `accept_snapshot` 驗證並更新本機鏈。
+
+每輪鏈資料保存在記憶體，可挖 1 到 100 個區塊，預設 20 個。本範例採單一礦工模型，交易限挖礦獎勵及選用的示範轉帳。可用 `cargo run -- create-wallet alice` 建立本機錢包，再指定 `run-miner alice` 使用該錢包地址。錢包檔含未加密的私鑰，請使用示範用錢包。
+
+執行 `cargo test` 會測試區塊與交易規則、TCP 訊框，以及兩種傳輸各自啟動礦工與觀察節點的同步流程。更完整的資料流見 [mdBook](book/src/chapter_1.md)。
