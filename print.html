@@ -1,0 +1,397 @@
+<!DOCTYPE HTML>
+<html lang="zh-TW" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>用 Rust 打造屬於你的區塊鏈</title>
+        <meta name="robots" content="noindex">
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="favicon-8114d1fc.png">
+        <link rel="stylesheet" href="css/variables-8adf115d.css">
+        <link rel="stylesheet" href="css/general-e96d0476.css">
+        <link rel="stylesheet" href="css/chrome-d279d366.css">
+        <link rel="stylesheet" href="css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "";
+            const default_light_theme = "light";
+            const default_dark_theme = "navy";
+            window.path_to_searchindex_js = "searchindex-0117acdb.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="toc-8a37601c.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">用 Rust 打造屬於你的區塊鏈</h1>
+
+                    <div class="right-buttons">
+                        <a href="print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="用-tcp-挖出第一條區塊鏈"><a class="header" href="#用-tcp-挖出第一條區塊鏈">用 TCP 挖出第一條區塊鏈</a></h1>
+<p>礦工負責產生新區塊，觀察節點負責下載和驗證整條鏈。本章用兩個終端機扮演這兩個角色，看看第二個區塊怎麼接上第一個，以及兩端如何確認自己看到的是同一條鏈。本章使用示範地址 <code>alice</code> 和 <code>bob</code>。所有指令都在專案目錄執行。礦工和觀察節點會持續運行，按 Ctrl+C 結束。</p>
+<h2 id="準備環境"><a class="header" href="#準備環境">準備環境</a></h2>
+<p>使用 Rust stable 與 Cargo。在專案目錄先執行 <code>cargo build --locked</code>，下載相依套件並完成首次編譯，再開啟教學所需的終端機。</p>
+<h2 id="啟動礦工與觀察節點"><a class="header" href="#啟動礦工與觀察節點">啟動礦工與觀察節點</a></h2>
+<p>在第一個終端機啟動礦工。</p>
+<pre><code class="language-sh">cargo run -- --transport tcp run-miner --blocks 5 --recipient bob
+</code></pre>
+<p>等第一個終端機出現 <code>TCP listening on 127.0.0.1:8080</code>，再在第二個終端機啟動觀察節點。</p>
+<pre><code class="language-sh">cargo run -- --transport tcp follow --balance bob
+</code></pre>
+<p>在兩個終端機找這三個結果：</p>
+<ol>
+<li>礦工印出 <code>Mined height=2</code> 時，將該行的 <code>prev_hash</code> 與 <code>Mined height=1</code> 的 <code>hash</code> 比對。這兩個值相同，表示區塊 2 引用了區塊 1。</li>
+<li>觀察節點印出 <code>Synced height=5</code> 時，比對兩個終端機上高度 5 的 <code>hash</code>，兩個值應相同。</li>
+<li>觀察節點印出 <code>Balance bob: 50</code>。每個區塊的 50 單位挖礦獎勵中，有 10 單位轉給 Bob，五個區塊合計 50。</li>
+</ol>
+<p><code>hash</code> 是依區塊內容算出的雜湊值。<code>nonce</code> 是礦工每次嘗試時改變的數字。在本例中，有效的挖礦雜湊會以 <code>000</code> 開頭。</p>
+<p>快照是某一時刻的完整鏈資料。礦工挖完後仍會提供最後一份快照，因此即使觀察節點啟動較晚，也能直接看到高度 5。若省略 <code>--blocks</code>，礦工預設會挖 20 個區塊。</p>
+<p>如果出現 <code>Address already in use</code>，先確認前一輪的礦工已用 Ctrl+C 停止。若埠仍被其他程式使用，這一輪可改用 <code>127.0.0.1:18080</code>。礦工指令加上 <code>--listen 127.0.0.1:18080</code>，觀察和送出交易的指令加上 <code>--connect 127.0.0.1:18080</code>。</p>
+<h2 id="從同一個創世區塊開始"><a class="header" href="#從同一個創世區塊開始">從同一個創世區塊開始</a></h2>
+<p>兩個節點各自建立高度 0 的創世區塊。它的時間戳記、nonce 與交易內容都是固定的，所以產生相同的雜湊。之後每個區塊都在 <code>prev_hash</code> 記錄前一個區塊的雜湊。</p>
+<h2 id="礦工為區塊找出符合條件的-nonce"><a class="header" href="#礦工為區塊找出符合條件的-nonce">礦工為區塊找出符合條件的 nonce</a></h2>
+<ol>
+<li>礦工將 50 單位的獎勵放進區塊。有指定 <code>--recipient bob</code> 時，也記錄一筆礦工轉給 Bob 的 10 單位交易。</li>
+<li>礦工將時間戳記、前一個區塊的雜湊、nonce 和交易用 bincode 編碼，再計算 SHA-256。</li>
+<li>如果結果的十六進位字串開頭有三個零，礦工就儲存這個雜湊並把區塊接到鏈尾。否則增加 nonce，重新計算。</li>
+</ol>
+<p>下一個區塊會引用剛挖出的雜湊。如果有人修改既有區塊的交易，原先存下來的雜湊會與重算結果不同。即使重挖這個區塊，後續區塊仍會引用原本的雜湊。</p>
+<h2 id="觀察節點如何接受快照"><a class="header" href="#觀察節點如何接受快照">觀察節點如何接受快照</a></h2>
+<p>觀察節點先確認快照比本機鏈長，再從創世區塊依序檢查前一區塊的雜湊、時間戳記與交易規則。節點用每個區塊附帶的 nonce 重算雜湊，確認它符合工作量條件，也與區塊宣告的雜湊相符。全部通過後，節點才更新本機鏈並重算餘額。每筆轉入增加餘額，轉出減少餘額。</p>
+<h2 id="程式碼導讀"><a class="header" href="#程式碼導讀">程式碼導讀</a></h2>
+<h3 id="從指令走到挖礦迴圈"><a class="header" href="#從指令走到挖礦迴圈">從指令走到挖礦迴圈</a></h3>
+<p>第一次讀程式時，可以先找 <code>mine_next_block</code>，再回來看主程式怎麼呼叫它。</p>
+<p><code>main</code> 解析 CLI 參數並交給 <code>run</code>，由 <code>run</code> 根據子指令決定角色。收到 <code>run-miner</code> 時，<code>run_miner</code> 會建立礦工狀態，啟動通訊服務，再進入 <code>mine_blocks</code>。<code>follow</code> 則進入觀察節點的收取迴圈。礦工用 <code>tokio::select!</code> 等待兩類事件：計時器觸發就挖區塊，收到使用者交易就交給佇列。挖完指定數量後，計時器分支停用，網路仍取得最後一份快照。<a href="https://github.com/evshary/blockchain_poc_rust/blob/main/src/main.rs">main.rs</a></p>
+<h3 id="區塊如何接到鏈尾"><a class="header" href="#區塊如何接到鏈尾">區塊如何接到鏈尾</a></h3>
+<p><code>Blockchain</code> 把區塊依高度放在 <code>blocks</code> 欄位，型別是 <code>Vec&lt;Block&gt;</code>。索引 0 是 <code>Block::genesis()</code>，所以鏈的高度是區塊數減一。<code>mine_next_block</code> 先用 <code>tip()</code> 讀取鏈尾，將它的雜湊寫入新區塊的 <code>prev_hash</code>，依序放入獎勵、選用的示範轉帳和待處理交易。以下兩行是把候選區塊變成鏈的一部分的地方。<a href="https://github.com/evshary/blockchain_poc_rust/blob/main/src/blockchain.rs">blockchain.rs</a></p>
+<pre><code class="language-rust ignore">consensus::find_proof_of_work(&amp;mut block);
+self.blocks.push(block);</code></pre>
+<p><code>block_hash</code> 用固定的欄位順序編碼時間戳記、前一個雜湊、nonce 與交易。有簽章交易時，授權資料也會參與雜湊。<code>hash</code> 欄位存的是計算結果，重算時只使用上述輸入。<code>find_proof_of_work</code> 從 nonce 0 開始嘗試，雜湊符合 <code>000</code> 開頭時填入 <code>block.hash</code> 並返回。因此礦工需要反覆嘗試，驗證者只須拿區塊附帶的 nonce 計算一次。<a href="https://github.com/evshary/blockchain_poc_rust/blob/main/src/consensus.rs">consensus.rs</a></p>
+<h3 id="觀察節點如何重驗收到的資料"><a class="header" href="#觀察節點如何重驗收到的資料">觀察節點如何重驗收到的資料</a></h3>
+<p><code>Blockchain::validate</code> 先檢查高度上限與創世區塊，再用 <code>windows(2)</code> 依次取得相鄰的區塊。對每組 <code>[前一塊, 目前這塊]</code>，<code>valid_successor</code> 檢查前一個雜湊是否吻合、時間有無倒退，以及 <code>verify_proof_of_work</code> 是否成功。最後用 <code>ledger()</code> 從頭重播交易，驗證獎勵、簽章與餘額。這些檢查都通過後，觀察節點才會接受候選鏈並印出 <code>Synced</code>。<a href="https://github.com/evshary/blockchain_poc_rust/blob/main/src/blockchain.rs">blockchain.rs</a> <a href="https://github.com/evshary/blockchain_poc_rust/blob/main/src/connection.rs">connection.rs</a></p>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="送出一筆簽章交易"><a class="header" href="#送出一筆簽章交易">送出一筆簽章交易</a></h1>
+<p>這次用錢包簽署一筆轉帳，觀察它如何從等待入塊變成已確認的餘額。錢包 JSON 含未加密的私鑰，請使用示範用錢包。</p>
+<h2 id="建立或重用錢包並送出交易"><a class="header" href="#建立或重用錢包並送出交易">建立或重用錢包並送出交易</a></h2>
+<p>先按 Ctrl+C 停止前一輪的兩個節點。執行 <code>cargo run -- list-wallet</code> 檢查本機錢包。若還沒有 Alice，執行 <code>cargo run -- create-wallet alice</code>。若已有同名錢包，直接沿用。<code>run-miner alice</code> 會讀取這個錢包的地址，因此接下來的挖礦獎勵是 Alice 可以簽名花用的資金。這輪會從創世區塊重新開始，會挖 60 個區塊，方便在挖礦期間送出交易。</p>
+<pre><code class="language-sh">cargo run -- --transport tcp run-miner alice --blocks 60
+</code></pre>
+<p>在第二個終端機追蹤 Bob 的餘額。第一個區塊確認後，Bob 的餘額為 0。</p>
+<pre><code class="language-sh">cargo run -- --transport tcp follow --balance bob
+</code></pre>
+<p>等第二個終端機印出 <code>Balance bob: 0</code>，表示已有區塊確認，Alice 已有挖礦獎勵可用。這時在第三個終端機從 Alice 轉出 15 單位。最後的 <code>1</code> 是 Alice 的第一筆交易序號，下一筆使用 <code>2</code>。</p>
+<pre><code class="language-sh">cargo run -- --transport tcp send-transaction alice bob 15 1
+</code></pre>
+<p>CLI 收到「Transaction queued for the next block」時，礦工已驗證簽章、序號和可用餘額，交易在佇列裡。礦工把交易放入下一個區塊後，觀察節點在驗證成功的高度印出 <code>Balance bob: 15</code>。若看到 <code>miner has finished mining</code>，停止礦工與觀察節點，再從本節第一條礦工指令開始。</p>
+<p>若看到 <code>wallet alice.json not found</code>，確認終端機位於建立錢包時的目錄，再用 <code>cargo run -- list-wallet</code> 查已有的名稱。如果還沒建立，執行 <code>cargo run -- create-wallet alice</code>。若看到 <code>invalid wallet</code>，訊息會指出檔名和原因，可以改用另一個有效的示範錢包。</p>
+<h2 id="交易何時算確認"><a class="header" href="#交易何時算確認">交易何時算確認</a></h2>
+<p>錢包用私鑰簽署發送地址、接收地址、金額與交易序號。礦工用公鑰確認簽章，並用公鑰推導發送地址。序號從 1 開始，每筆成功入塊的簽章交易增加一次。重送相同交易時，由於序號已使用，礦工會拒絕。</p>
+<p>送出交易後，礦工會回覆是否接受排隊。礦工將先前排隊的交易納入可用餘額與序號的檢查，依到達順序把交易寫進下一個區塊。觀察節點重驗區塊內的交易後，才更新已確認的餘額。簽章交易的授權資料也參與區塊雜湊。</p>
+<h2 id="程式碼導讀-1"><a class="header" href="#程式碼導讀-1">程式碼導讀</a></h2>
+<h3 id="錢包怎麼產生一筆可驗證的交易"><a class="header" href="#錢包怎麼產生一筆可驗證的交易">錢包怎麼產生一筆可驗證的交易</a></h3>
+<p><code>AccountManager</code> 建立或載入錢包，私鑰用來簽署，公鑰可用來驗證簽章。<code>Account::generate_address</code> 由公鑰推導地址。<code>send-transaction</code> 呼叫 <code>Transaction::signed</code>，組合待簽的發送地址、接收地址、金額和序號，再用 <code>Account::sign_message</code> 簽署。送往礦工的 <code>Authorization</code> 有序號、公鑰和簽章。<a href="https://github.com/evshary/blockchain_poc_rust/blob/main/src/account.rs">account.rs</a> <a href="https://github.com/evshary/blockchain_poc_rust/blob/main/src/transaction.rs">transaction.rs</a></p>
+<h3 id="排隊與入塊為什麼分開"><a class="header" href="#排隊與入塊為什麼分開">排隊與入塊為什麼分開</a></h3>
+<ol>
+<li><code>connection::submit</code> 把交易送到礦工。<code>enqueue</code> 將收到的交易交給礦工迴圈，再等待接受或拒絕的回覆。</li>
+<li><code>Blockchain::queue_transaction</code> 用 <code>ledger()</code> 從已確認的區塊重建帳本，再依序套用先前排隊的交易。新交易會以這份暫時計算的餘額與序號進行檢查，可以抓到兩筆排隊交易合計超支的情況。</li>
+<li><code>Ledger::apply_signed</code> 用公鑰比對發送地址並驗簽，確認序號是該發送者下一個可用序號，再檢查是否有足夠餘額。通過後才會扣款、入帳和記錄序號。排隊時這些變動只存在暫時帳本，所以 <code>follow</code> 上的已確認餘額還是 0。</li>
+<li>礦工挖下一塊時，用 <code>std::mem::take</code> 取出待處理交易並清空佇列，將取出的交易寫入區塊。<code>Ledger::apply_block</code> 先處理挖礦獎勵與選用的示範轉帳，再用同一個 <code>apply_signed</code> 驗證簽章交易。觀察節點接受這個區塊所在的快照後，才會看到 Bob 的餘額變成 15。</li>
+</ol>
+<p>對照 <code>queue_transaction</code> 和 <code>validate</code>，可以看到礦工收件與觀察節點重驗都重用同一份帳本規則。<a href="https://github.com/evshary/blockchain_poc_rust/blob/main/src/blockchain.rs">blockchain.rs</a> <a href="https://github.com/evshary/blockchain_poc_rust/blob/main/src/transaction.rs">transaction.rs</a> <a href="https://github.com/evshary/blockchain_poc_rust/blob/main/src/connection.rs">connection.rs</a></p>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="存檔並在重啟後繼續挖礦"><a class="header" href="#存檔並在重啟後繼續挖礦">存檔並在重啟後繼續挖礦</a></h1>
+<p>鏈資料預設保存在記憶體。這次用一份 JSON 檔跨兩次啟動保留區塊。</p>
+<h2 id="沿用同一個鏈存檔"><a class="header" href="#沿用同一個鏈存檔">沿用同一個鏈存檔</a></h2>
+<p>停止前一輪的礦工與觀察節點。首次示範請用一個尚未存在的 <code>chain.json</code>，或為這次示範選新的檔名。挖完第一個區塊後按 Ctrl+C，再以同一個檔名重跑指令。</p>
+<pre><code class="language-sh">cargo run -- run-miner --blocks 1 --recipient bob --data-file chain.json
+</code></pre>
+<p>第二次會顯示 <code>Resumed height=1</code>，然後挖出高度 2。高度 2 的 <code>prev_hash</code> 會等於第一次印出的 <code>hash</code>。重新以 <code>cargo run -- follow --balance bob</code> 同步後，Bob 的餘額會是 20。請讓一個礦工使用一份資料檔。每輪的 <code>--blocks</code> 指本次新增的區塊數，整條鏈上限仍是 100 個挖出的區塊。</p>
+<h2 id="重啟時如何還原狀態"><a class="header" href="#重啟時如何還原狀態">重啟時如何還原狀態</a></h2>
+<p>指定 <code>--data-file</code> 後，礦工每挖出一個區塊，就把完整 JSON 鏈寫入暫存檔，再以該檔替換舊快照。重新啟動時，礦工像觀察節點一樣驗證已存的鏈，然後用鏈上的交易重建餘額。等待入塊的交易只在記憶體佇列中，重啟後可用原序號重新送出尚未確認的交易。</p>
+<h2 id="程式碼導讀-2"><a class="header" href="#程式碼導讀-2">程式碼導讀</a></h2>
+<h3 id="啟動時決定從哪個區塊開始"><a class="header" href="#啟動時決定從哪個區塊開始">啟動時決定從哪個區塊開始</a></h3>
+<p><code>run_miner</code> 看到 <code>--data-file</code> 便呼叫 <code>storage::load_or_create</code>。指定的檔案還沒建立時，從 <code>Blockchain::new()</code> 開始。已存在的檔案要通過 <code>decode_chain</code> 的 JSON 解析與區塊鏈驗證，才會交給礦工繼續使用。檔案毀損時，指令回報錯誤，原檔會留在磁碟上。<a href="https://github.com/evshary/blockchain_poc_rust/blob/main/src/main.rs">main.rs</a> <a href="https://github.com/evshary/blockchain_poc_rust/blob/main/src/storage.rs">storage.rs</a></p>
+<h3 id="同一份快照怎麼寫入磁碟與送上網路"><a class="header" href="#同一份快照怎麼寫入磁碟與送上網路">同一份快照怎麼寫入磁碟與送上網路</a></h3>
+<p><code>mine_blocks</code> 每次只把鏈序列化一次。下面三行依序產生 JSON、在指定資料檔時保存快照，最後更新通訊端可讀取的最新快照。保存失敗時，第二行的 <code>?</code> 會回報錯誤，第三行便不會執行。<a href="https://github.com/evshary/blockchain_poc_rust/blob/main/src/main.rs">main.rs</a></p>
+<pre><code class="language-rust ignore">let snapshot = serde_json::to_vec(&amp;mining.chain)?;
+mining.save(&amp;snapshot)?;
+snapshots.send_replace(snapshot);</code></pre>
+<p><code>storage::save</code> 把資料完整寫進同目錄的暫存檔，再替換原檔。重啟時只需要讀回區塊，程式會重播區塊裡的交易來算餘額。等待中的交易仍只存在 <code>MiningState.pending</code>，所以重啟後需要重送仍未確認的交易。<a href="https://github.com/evshary/blockchain_poc_rust/blob/main/src/storage.rs">storage.rs</a> <a href="https://github.com/evshary/blockchain_poc_rust/blob/main/src/blockchain.rs">blockchain.rs</a></p>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="觀察分叉與鏈重組"><a class="header" href="#觀察分叉與鏈重組">觀察分叉與鏈重組</a></h1>
+<p>本章用兩份快照建立兩條鏈，看看節點採用較長的有效分支後，先前確認的餘額如何改變。</p>
+<h2 id="建立兩條分支並切換"><a class="header" href="#建立兩條分支並切換">建立兩條分支並切換</a></h2>
+<p>停止存檔示範的礦工與觀察節點。本節使用新的 <code>branch-a.json</code> 和 <code>branch-b.json</code>。若檔案已存在，可改用兩個新檔名，並在本節命令中一致替換。先在第一個終端機挖一個區塊，然後在第二個終端機執行 <code>cargo run -- follow --balance bob</code>，看到 Bob 的餘額是 10。</p>
+<pre><code class="language-sh">cargo run -- run-miner --blocks 1 --recipient bob --data-file branch-a.json
+</code></pre>
+<p>停止第一個礦工，保持觀察節點運行。用另一個埠挖出第二條分支。這次把轉帳發給 Carol。等到高度 2 後停止這個礦工。</p>
+<pre><code class="language-sh">cargo run -- run-miner --listen 127.0.0.1:8081 --blocks 2 --recipient carol --data-file branch-b.json
+</code></pre>
+<p>在原本的埠啟動礦工，讓它採用較長的分支，再挖一個區塊。</p>
+<pre><code class="language-sh">cargo run -- run-miner --blocks 1 --recipient carol --data-file branch-a.json --adopt-chain branch-b.json
+</code></pre>
+<p>礦工會印出採用的高度、共同祖先高度和重新排隊的簽章交易數。觀察節點會印出 <code>Reorganized after height=0</code>，最後同步到高度 3，Bob 的餘額回到 0。兩條分支各自有效，但採用較長分支後，餘額會按該分支的交易重新計算。</p>
+<h2 id="分叉時選擇哪一條鏈"><a class="header" href="#分叉時選擇哪一條鏈">分叉時選擇哪一條鏈</a></h2>
+<p>兩個礦工可以引用同一個父區塊，卻放入不同交易，因而產生不同的雜湊。</p>
+<pre><code class="language-text">創世區塊 ─┬─ A1（轉給 Bob）
+         └─ B1（轉給 Carol）─ B2（轉給 Carol）
+</code></pre>
+<p>這個示範每個區塊的挖礦難度相同，所以節點在有效分支中選擇較長的一條。同高度時保留本機鏈。若原本接受 A1 的節點收到 B2 所在的完整快照，會驗證 B1 與 B2，找到最後共同的創世區塊，再採用 B 分支。原本只存在 A1 的轉帳會從已確認餘額移除。</p>
+<p>礦工啟動時可用 <code>--adopt-chain</code> 指定另一份快照。被捨棄分支上的簽章交易會按原本順序，依新鏈餘額、序號及佇列容量重新驗證。仍有效的交易回到佇列，等下一個區塊確認。分叉示範使用兩份檔案和一個對觀察節點提供快照的礦工。</p>
+<h2 id="程式碼導讀-3"><a class="header" href="#程式碼導讀-3">程式碼導讀</a></h2>
+<h3 id="如何辨認共同祖先與被捨棄的區塊"><a class="header" href="#如何辨認共同祖先與被捨棄的區塊">如何辨認共同祖先與被捨棄的區塊</a></h3>
+<ol>
+<li><code>adopt_longer_chain</code> 先比較長度。候選鏈和目前的鏈一樣長或更短時，保留目前的鏈。候選鏈較長時，仍須通過 <code>validate</code>。</li>
+<li>兩份鏈的區塊從創世區塊開始配對。程式用 <code>zip</code> 逐塊對照，遇到第一個不同的區塊就停止。最後一個相同區塊的高度是 <code>common_height</code>。本章的 A、B 分支只共用創世區塊，因此共同高度是 0。</li>
+<li>程式換上通過驗證的候選鏈，再從舊鏈分岔後的區塊取出簽章交易，放進 <code>ChainUpdate.orphaned_transactions</code>。獎勵與示範轉帳會隨舊分支離開已確認的帳本。</li>
+</ol>
+<p>這三步集中在 <code>Blockchain::adopt_longer_chain</code>。<a href="https://github.com/evshary/blockchain_poc_rust/blob/main/src/blockchain.rs">blockchain.rs</a></p>
+<h3 id="為什麼有些交易能重新排隊"><a class="header" href="#為什麼有些交易能重新排隊">為什麼有些交易能重新排隊</a></h3>
+<p>礦工用 <code>--adopt-chain</code> 採用新鏈時，<code>run_miner</code> 將取出的簽章交易逐筆交給 <code>queue_transaction</code>，用新鏈的帳本重新檢查。如果新分支已確認相同序號，就會被拒絕。如果序號與可用餘額仍符合規則，且佇列仍有空間，交易便能等下一塊重新確認。<code>requeued=</code> 顯示成功排回的數量。<a href="https://github.com/evshary/blockchain_poc_rust/blob/main/src/main.rs">main.rs</a></p>
+<p>觀察節點也使用 <code>adopt_longer_chain</code>。如果共同高度比原本的鏈尾高度低，<code>accept_snapshot</code> 印出 <code>Reorganized</code>，並依新分支重算餘額。本章只用沒有簽章的示範轉帳，因此 Bob 在 A 分支收到的 10 單位不會回到佇列，切換後的餘額為 0。<a href="https://github.com/evshary/blockchain_poc_rust/blob/main/src/connection.rs">connection.rs</a></p>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="從-tcp-切換到-zenoh"><a class="header" href="#從-tcp-切換到-zenoh">從 TCP 切換到 Zenoh</a></h1>
+<p>這一章是通訊延伸練習。沿用 <a href="#用-tcp-挖出第一條區塊鏈">TCP 快速入門</a> 的五個區塊範例，比較兩種傳輸如何把同一種鏈快照交給觀察節點。</p>
+<h2 id="切換兩端的通訊方式"><a class="header" href="#切換兩端的通訊方式">切換兩端的通訊方式</a></h2>
+<p>按 Ctrl+C 停止兩個節點。先在第一個終端機用 Zenoh 啟動礦工。</p>
+<pre><code class="language-sh">cargo run -- --transport zenoh run-miner --blocks 5 --recipient bob
+</code></pre>
+<p>等礦工印出 <code>Zenoh ready to publish and accept transactions</code>，再到第二個終端機啟動觀察節點。</p>
+<pre><code class="language-sh">cargo run -- --transport zenoh follow --balance bob
+</code></pre>
+<p>兩種方式都預設使用 <code>127.0.0.1:8080</code>。需要自訂位址時，礦工加上 <code>--listen IP:PORT</code>，觀察節點加上 <code>--connect IP:PORT</code>。TCP 觀察節點定期連線取快照。Zenoh 觀察節點連上礦工後訂閱快照，由礦工定期發布。在這一輪，觀察節點仍應同步到高度 5，並印出 <code>Balance bob: 50</code>。比對這一輪同高度的雜湊即可，每一輪會重新挖出自己的區塊。</p>
+<h2 id="同一份快照的兩種傳送方式"><a class="header" href="#同一份快照的兩種傳送方式">同一份快照的兩種傳送方式</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>模式</th><th>礦工</th><th>觀察節點</th></tr>
+</thead>
+<tbody>
+<tr><td>TCP socket</td><td>接受連線，讀取一個請求位元組，為快照請求回傳 4 位元組的大端序長度與 JSON，最後關閉連線</td><td>約每秒開一條連線，依長度讀回完整快照</td></tr>
+<tr><td>Zenoh</td><td>每秒發布 JSON 到 <code>blockchain-poc/v1/chain</code></td><td>透過 Zenoh peer 連線訂閱同一個鍵</td></tr>
+</tbody>
+</table>
+</div>
+<p>兩種模式都傳送完整的 JSON 區塊陣列。只要礦工還在提供快照，觀察節點就能從創世區塊追到最新高度。將兩側的 <code>--transport</code> 一起改成 <code>tcp</code> 或 <code>zenoh</code>，即可在相同位址和埠上重跑示範。</p>
+<h2 id="用-zenoh-重跑簽章交易"><a class="header" href="#用-zenoh-重跑簽章交易">用 Zenoh 重跑簽章交易</a></h2>
+<p>重用 <a href="#送出一筆簽章交易">簽章交易章節</a> 的 Alice 錢包。先停掉目前的節點，然後把該章礦工、觀察節點及送出交易的三條指令都改為 <code>--transport zenoh</code>。等待 Bob 的餘額從 0 變成 15。</p>
+<p>TCP 透過有長度前綴的訊框送出交易。Zenoh 則把交易資料附在對 <code>blockchain-poc/v1/transaction</code> 的查詢上。兩種傳輸最後都把交易交給礦工的同一條接收路徑，等待礦工回覆是否接受排隊。</p>
+<h2 id="在兩台主機上同步"><a class="header" href="#在兩台主機上同步">在兩台主機上同步</a></h2>
+<p>先停止同機範例的礦工與觀察節點。在礦工所在的主機執行下面的指令，讓礦工接受其他主機連線。</p>
+<pre><code class="language-sh">cargo run -- --transport tcp run-miner --listen 0.0.0.0:8080 --recipient bob
+</code></pre>
+<p>在另一台主機執行以下指令，並將 <code>MINER_IP</code> 換成可連到礦工的 IP。請在可信任的網路執行，並讓兩端能透過指定的 TCP 埠通訊。</p>
+<pre><code class="language-sh">cargo run -- --transport tcp follow --connect MINER_IP:8080 --balance bob
+</code></pre>
+<p>要試 Zenoh，就把兩端一起換成 <code>--transport zenoh</code>。</p>
+<p>比對兩端同高度的雜湊，並確認 Bob 的餘額是該高度乘以 10。暫時中斷網路再恢復時，讓礦工與觀察節點繼續執行。觀察節點重新收到快照後，會追上礦工的高度。</p>
+<h2 id="程式碼導讀-4"><a class="header" href="#程式碼導讀-4">程式碼導讀</a></h2>
+<h3 id="挖礦與通訊如何交換資料"><a class="header" href="#挖礦與通訊如何交換資料">挖礦與通訊如何交換資料</a></h3>
+<p><code>mine_blocks</code> 挖出新區塊後，用 <code>serde_json::to_vec</code> 將整條鏈轉成 JSON 位元組，再用 <code>snapshots.send_replace(snapshot)</code> 更新 Tokio 的 <code>watch</code> channel。可以把它理解成兩段程式共用的「最新快照」欄位：挖礦端寫入，通訊端讀取。新值取代舊值，因此觀察節點可能跨過中間的高度，直接同步到收到的較新快照。<a href="https://github.com/evshary/blockchain_poc_rust/blob/main/src/main.rs">main.rs</a></p>
+<h3 id="切換的程式在哪裡"><a class="header" href="#切換的程式在哪裡">切換的程式在哪裡</a></h3>
+<ol>
+<li><code>MinerConnection::bind</code> 根據 <code>Transport</code> 建立 <code>TcpListener</code> 或 Zenoh session。<code>MinerConnection::serve</code> 使用已開啟的端點提供快照。</li>
+<li>TCP 分支由觀察節點的 <code>read_tcp_snapshot</code> 發起連線並送出快照請求。礦工的 <code>handle_tcp_request</code> 讀取請求，再透過 <code>write_frame</code> 回傳長度與內容。觀察節點的 <code>read_frame</code> 會先檢查長度是否在上限內，再配置記憶體讀取內容。</li>
+<li>Zenoh 分支由礦工定期發布目前快照。觀察節點在 <code>follow</code> 訂閱同一個鍵，用 <code>recv_async</code> 等待發布的資料。</li>
+<li>兩個分支都將收到的位元組交給 <code>accept_snapshot</code>。這裡才把 JSON 還原成 <code>Blockchain</code>，交給鏈本身驗證及選擇候選鏈。</li>
+</ol>
+<p>從 <code>follow</code> 讀起，可以直接對照兩個分支如何取得相同的資料，再找到共用的驗證入口。<a href="https://github.com/evshary/blockchain_poc_rust/blob/main/src/connection.rs">connection.rs</a></p>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="elasticlunr-ef4e11c1.min.js"></script>
+        <script src="mark-09e88c2c.min.js"></script>
+        <script src="searcher-09f2665d.js"></script>
+
+        <script src="clipboard-1626706a.min.js"></script>
+        <script src="highlight-abc7f01d.js"></script>
+        <script src="book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+
+        <script>
+        window.addEventListener('load', function() {
+            window.setTimeout(window.print, 100);
+        });
+        </script>
+
+
+    </div>
+    </body>
+</html>
