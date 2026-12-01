@@ -33,51 +33,64 @@ pub enum Transport {
     Zenoh,
 }
 
-pub async fn serve(
-    transport: Transport,
-    address: SocketAddr,
-    snapshots: watch::Receiver<Vec<u8>>,
-    submissions: mpsc::Sender<Submission>,
-) -> Result<()> {
-    match transport {
-        Transport::Tcp => {
-            let listener = TcpListener::bind(address).await?;
-            println!("TCP listening on {address}");
-            loop {
-                let (mut stream, peer) = listener.accept().await?;
-                if let Err(error) = time::timeout(
-                    IO_TIMEOUT,
-                    handle_tcp_request(&mut stream, &snapshots, &submissions),
-                )
-                .await
-                .unwrap_or_else(|error| Err(error.into()))
-                {
-                    tracing::warn!(%peer, %error, "could not handle TCP request");
+pub enum MinerConnection {
+    Tcp(TcpListener),
+    Zenoh(zenoh::Session),
+}
+
+impl MinerConnection {
+    pub async fn bind(transport: Transport, address: SocketAddr) -> Result<Self> {
+        match transport {
+            Transport::Tcp => Ok(Self::Tcp(TcpListener::bind(address).await?)),
+            Transport::Zenoh => Ok(Self::Zenoh(
+                zenoh_session(address, "listen/endpoints").await?,
+            )),
+        }
+    }
+
+    pub async fn serve(
+        self,
+        snapshots: watch::Receiver<Vec<u8>>,
+        submissions: mpsc::Sender<Submission>,
+    ) -> Result<()> {
+        match self {
+            Self::Tcp(listener) => {
+                println!("TCP listening on {}", listener.local_addr()?);
+                loop {
+                    let (mut stream, peer) = listener.accept().await?;
+                    if let Err(error) = time::timeout(
+                        IO_TIMEOUT,
+                        handle_tcp_request(&mut stream, &snapshots, &submissions),
+                    )
+                    .await
+                    .unwrap_or_else(|error| Err(error.into()))
+                    {
+                        tracing::warn!(%peer, %error, "could not handle TCP request");
+                    }
                 }
             }
-        }
-        Transport::Zenoh => {
-            let session = zenoh_session(address, "listen/endpoints").await?;
-            let publisher = session.declare_publisher(KEY).await?;
-            let transactions = session.declare_queryable(TRANSACTION_KEY).await?;
-            println!("Zenoh listening on tcp/{address}");
-            let mut interval = snapshot_interval();
-            loop {
-                tokio::select! {
-                    _ = interval.tick() => {
-                        let bytes = snapshots.borrow().clone();
-                        publisher.put(bytes).await?;
-                    }
-                    query = transactions.recv_async() => {
-                        let query = query?;
-                        let result = match query.payload() {
-                            Some(payload) if payload.len() <= MAX_TRANSACTION_BYTES => {
-                                enqueue(&payload.to_bytes(), &submissions).await
+            Self::Zenoh(session) => {
+                let publisher = session.declare_publisher(KEY).await?;
+                let transactions = session.declare_queryable(TRANSACTION_KEY).await?;
+                println!("Zenoh ready to publish and accept transactions");
+                let mut interval = snapshot_interval();
+                loop {
+                    tokio::select! {
+                        _ = interval.tick() => {
+                            let bytes = snapshots.borrow().clone();
+                            publisher.put(bytes).await?;
+                        }
+                        query = transactions.recv_async() => {
+                            let query = query?;
+                            let result = match query.payload() {
+                                Some(payload) if payload.len() <= MAX_TRANSACTION_BYTES => {
+                                    enqueue(&payload.to_bytes(), &submissions).await
+                                }
+                                _ => Err("missing or oversized transaction".to_owned()),
+                            };
+                            if let Err(error) = query.reply(TRANSACTION_KEY, serde_json::to_vec(&result)?).await {
+                                tracing::warn!(%error, "could not reply to transaction");
                             }
-                            _ => Err("missing or oversized transaction".to_owned()),
-                        };
-                        if let Err(error) = query.reply(TRANSACTION_KEY, serde_json::to_vec(&result)?).await {
-                            tracing::warn!(%error, "could not reply to transaction");
                         }
                     }
                 }

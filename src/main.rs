@@ -10,7 +10,7 @@ use std::{net::SocketAddr, path::PathBuf};
 use account::AccountManager;
 use blockchain::{Blockchain, MAX_MINED_BLOCKS};
 use clap::{Parser, Subcommand};
-use connection::{Result, Submission, Transport};
+use connection::{MinerConnection, Result, Submission, Transport};
 use tokio::{
     sync::{mpsc, watch},
     time::{self, Duration, MissedTickBehavior},
@@ -82,7 +82,7 @@ async fn main() -> Result<()> {
     match args.command {
         Commands::ListWallet => AccountManager::print_accounts(),
         Commands::CreateWallet { account } => {
-            let account = AccountManager::create_account(account);
+            let account = AccountManager::create_account(account)?;
             println!(
                 "Account {} is created. Address: {}",
                 account.name, account.address
@@ -136,6 +136,7 @@ async fn main() -> Result<()> {
                 )
                 .into());
             }
+            let connection = MinerConnection::bind(args.transport, listen).await?;
             let initial_snapshot = serde_json::to_vec(&mining.chain)?;
             if let Some(common_height) = update {
                 mining.save(&initial_snapshot)?;
@@ -155,7 +156,7 @@ async fn main() -> Result<()> {
             let (sender, snapshots) = watch::channel(initial_snapshot);
             let (submissions, requests) = mpsc::channel(8);
             tokio::try_join!(
-                connection::serve(args.transport, listen, snapshots, submissions),
+                connection.serve(snapshots, submissions),
                 mine_blocks(
                     mining,
                     &miner,

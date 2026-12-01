@@ -1,4 +1,7 @@
-use std::fs;
+use std::{
+    fs,
+    io::{self, Write},
+};
 
 use base58::ToBase58;
 use ripemd::Ripemd160;
@@ -8,12 +11,12 @@ use sha2::{Digest, Sha256};
 
 pub struct AccountManager;
 impl AccountManager {
-    pub fn create_account(name: String) -> Account {
+    pub fn create_account(name: String) -> io::Result<Account> {
         let account = Account::new(name);
 
-        AccountFile::save_account_to_file(&account);
+        AccountFile::save_account_to_file(&account)?;
 
-        account
+        Ok(account)
     }
 
     pub fn load_account(name: String) -> Account {
@@ -40,7 +43,7 @@ pub struct AccountFile {
 }
 
 impl AccountFile {
-    fn save_account_to_file(account: &Account) {
+    fn save_account_to_file(account: &Account) -> io::Result<()> {
         let account_file = AccountFile {
             name: account.name.clone(),
             address: account.address.clone(),
@@ -49,15 +52,18 @@ impl AccountFile {
         };
 
         let filename = format!("{}.json", account.name);
-        let json =
-            serde_json::to_string_pretty(&account_file).expect("Unable serialize account to JSON");
-        fs::write(&filename, json).expect("Unable to write account to file");
-
-        tracing::debug!(
-            "Account '{}' is stored into {} successfully!",
-            account.name,
-            filename
-        );
+        let json = serde_json::to_vec_pretty(&account_file)?;
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&filename)
+            .map_err(|error| {
+                if error.kind() == io::ErrorKind::AlreadyExists {
+                    io::Error::new(error.kind(), format!("{filename} already exists. Use the existing wallet or choose another name."))
+                } else {
+                    error
+                }
+            })?;
+        file.write_all(&json)?;
+        tracing::debug!(wallet = account.name, %filename, "wallet saved");
+        Ok(())
     }
 
     fn load_account_from_file(name: &String) -> Account {

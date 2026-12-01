@@ -173,6 +173,26 @@ async fn check_signed_transfer(transport: &str) {
 }
 
 #[tokio::test]
+async fn creating_a_wallet_twice_preserves_the_original_file() {
+    let directory = TestDirectory::new();
+    let mut create = node("tcp");
+    create
+        .current_dir(&directory.0)
+        .args(["create-wallet", "alice"]);
+    assert!(create.output().await.unwrap().status.success());
+
+    let path = directory.0.join("alice.json");
+    let original = fs::read(&path).unwrap();
+    let duplicate = create.output().await.unwrap();
+    assert!(!duplicate.status.success());
+    assert!(String::from_utf8_lossy(&duplicate.stderr).contains("already exists"));
+    assert!(
+        fs::read(path).unwrap() == original,
+        "the wallet file changed"
+    );
+}
+
+#[tokio::test]
 async fn miner_resumes_from_a_valid_chain_file() {
     let directory = TestDirectory::new();
     let data_file = directory.0.join("chain.json");
@@ -293,6 +313,41 @@ async fn miner_requeues_a_transfer_from_an_abandoned_branch() {
     )
     .await;
     second.kill().await.unwrap();
+
+    let original_chain = fs::read(directory.0.join("a.json")).unwrap();
+    let occupied = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let occupied_address = occupied.local_addr().unwrap().to_string();
+    for transport in ["tcp", "zenoh"] {
+        let failed = timeout(
+            Duration::from_secs(5),
+            node(transport)
+                .current_dir(&directory.0)
+                .args([
+                    "run-miner",
+                    "alice",
+                    "--listen",
+                    &occupied_address,
+                    "--blocks",
+                    "1",
+                    "--data-file",
+                    "a.json",
+                    "--adopt-chain",
+                    "b.json",
+                ])
+                .output(),
+        )
+        .await
+        .expect("miner should exit when the listen port is occupied")
+        .unwrap();
+        assert!(
+            !failed.status.success(),
+            "{transport} started on an occupied port"
+        );
+        assert_eq!(
+            fs::read(directory.0.join("a.json")).unwrap(),
+            original_chain
+        );
+    }
 
     let mut adopted = node("tcp")
         .current_dir(&directory.0)
