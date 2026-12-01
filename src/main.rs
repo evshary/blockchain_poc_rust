@@ -9,7 +9,7 @@ use std::{net::SocketAddr, path::PathBuf, process::ExitCode};
 
 use account::AccountManager;
 use blockchain::{Blockchain, MAX_MINED_BLOCKS};
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 use connection::{MinerConnection, Result, Submission, Transport};
 use tokio::{
     sync::{mpsc, watch},
@@ -36,24 +36,7 @@ enum Commands {
     /// Create a wallet in the current directory.
     CreateWallet { account: String },
     /// Mine demo blocks and serve the resulting chain until stopped.
-    RunMiner {
-        /// Optional wallet name. Uses the demo address alice when omitted.
-        account: Option<String>,
-        #[arg(short, long, default_value = "127.0.0.1:8080")]
-        listen: SocketAddr,
-        /// Number of new blocks to mine.
-        #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_MINED_BLOCKS)))]
-        blocks: u32,
-        /// Include a demo transfer of 10 units to this address in every block.
-        #[arg(long)]
-        recipient: Option<String>,
-        /// Save confirmed blocks here and resume from this file if it exists.
-        #[arg(long)]
-        data_file: Option<PathBuf>,
-        /// Begin by adopting a longer chain from this snapshot.
-        #[arg(long, requires = "data_file")]
-        adopt_chain: Option<PathBuf>,
-    },
+    RunMiner(RunMinerArgs),
     /// Sign a transfer with a local wallet and submit it to the miner.
     SendTransaction {
         account: String,
@@ -72,6 +55,26 @@ enum Commands {
         #[arg(long)]
         balance: Option<String>,
     },
+}
+
+#[derive(Args)]
+struct RunMinerArgs {
+    /// Optional wallet name. Uses the demo address alice when omitted.
+    account: Option<String>,
+    #[arg(short, long, default_value = "127.0.0.1:8080")]
+    listen: SocketAddr,
+    /// Number of new blocks to mine.
+    #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_MINED_BLOCKS)))]
+    blocks: u32,
+    /// Include a demo transfer of 10 units to this address in every block.
+    #[arg(long)]
+    recipient: Option<String>,
+    /// Save confirmed blocks here and resume from this file if it exists.
+    #[arg(long)]
+    data_file: Option<PathBuf>,
+    /// Begin by adopting a longer chain from this snapshot.
+    #[arg(long, requires = "data_file")]
+    adopt_chain: Option<PathBuf>,
 }
 
 #[tokio::main]
@@ -96,85 +99,7 @@ async fn run(args: Cli) -> Result<()> {
                 account.name, account.address
             );
         }
-        Commands::RunMiner {
-            account,
-            listen,
-            blocks,
-            recipient,
-            data_file,
-            adopt_chain,
-        } => {
-            let miner = match account {
-                Some(name) => AccountManager::load_account(&name)?.address,
-                None => "alice".to_owned(),
-            };
-            check_address(&miner)?;
-            if let Some(address) = &recipient {
-                check_address(address)?;
-            }
-
-            let mut mining = MiningState {
-                chain: match data_file.as_deref() {
-                    Some(path) => storage::load_or_create(path)?,
-                    None => Blockchain::new(),
-                },
-                pending: Vec::new(),
-                data_file,
-            };
-            let update = match adopt_chain {
-                Some(path) => {
-                    let candidate = storage::load(&path)?;
-                    let update = mining
-                        .chain
-                        .adopt_longer_chain(candidate)?
-                        .ok_or("candidate chain must be longer than the local chain")?;
-                    for tx in update.orphaned_transactions {
-                        if let Err(error) = mining.chain.queue_transaction(&mut mining.pending, tx)
-                        {
-                            tracing::debug!(%error, "orphaned transaction could not be requeued");
-                        }
-                    }
-                    Some(update.common_height)
-                }
-                None => None,
-            };
-            if mining.chain.height() + blocks as usize > MAX_MINED_BLOCKS as usize {
-                return Err(format!(
-                    "chain height plus new blocks cannot exceed {MAX_MINED_BLOCKS}"
-                )
-                .into());
-            }
-            let connection = MinerConnection::bind(args.transport, listen).await?;
-            let initial_snapshot = serde_json::to_vec(&mining.chain)?;
-            if let Some(common_height) = update {
-                mining.save(&initial_snapshot)?;
-                println!(
-                    "Adopted height={} hash={} common_height={common_height} requeued={}",
-                    mining.chain.height(),
-                    mining.chain.tip().hash,
-                    mining.pending.len()
-                );
-            } else if mining.chain.height() > 0 {
-                println!(
-                    "Resumed height={} hash={}",
-                    mining.chain.height(),
-                    mining.chain.tip().hash
-                );
-            }
-            let (sender, snapshots) = watch::channel(initial_snapshot);
-            let (submissions, requests) = mpsc::channel(8);
-            tokio::try_join!(
-                connection.serve(snapshots, submissions),
-                mine_blocks(
-                    mining,
-                    &miner,
-                    recipient.as_deref(),
-                    blocks,
-                    sender,
-                    requests,
-                ),
-            )?;
-        }
+        Commands::RunMiner(miner) => run_miner(args.transport, miner).await?,
         Commands::SendTransaction {
             account,
             recipient,
@@ -192,6 +117,86 @@ async fn run(args: Cli) -> Result<()> {
             connection::follow(args.transport, connect, balance.as_deref()).await?;
         }
     }
+    Ok(())
+}
+
+async fn run_miner(transport: Transport, args: RunMinerArgs) -> Result<()> {
+    let RunMinerArgs {
+        account,
+        listen,
+        blocks,
+        recipient,
+        data_file,
+        adopt_chain,
+    } = args;
+    let miner = match account {
+        Some(name) => AccountManager::load_account(&name)?.address,
+        None => "alice".to_owned(),
+    };
+    check_address(&miner)?;
+    if let Some(address) = &recipient {
+        check_address(address)?;
+    }
+
+    let mut mining = MiningState {
+        chain: match data_file.as_deref() {
+            Some(path) => storage::load_or_create(path)?,
+            None => Blockchain::new(),
+        },
+        pending: Vec::new(),
+        data_file,
+    };
+    let update = match adopt_chain {
+        Some(path) => {
+            let candidate = storage::load(&path)?;
+            let update = mining
+                .chain
+                .adopt_longer_chain(candidate)?
+                .ok_or("candidate chain must be longer than the local chain")?;
+            for tx in update.orphaned_transactions {
+                if let Err(error) = mining.chain.queue_transaction(&mut mining.pending, tx) {
+                    tracing::debug!(%error, "orphaned transaction could not be requeued");
+                }
+            }
+            Some(update.common_height)
+        }
+        None => None,
+    };
+    if mining.chain.height() + blocks as usize > MAX_MINED_BLOCKS as usize {
+        return Err(
+            format!("chain height plus new blocks cannot exceed {MAX_MINED_BLOCKS}").into(),
+        );
+    }
+    let connection = MinerConnection::bind(transport, listen).await?;
+    let initial_snapshot = serde_json::to_vec(&mining.chain)?;
+    if let Some(common_height) = update {
+        mining.save(&initial_snapshot)?;
+        println!(
+            "Adopted height={} hash={} common_height={common_height} requeued={}",
+            mining.chain.height(),
+            mining.chain.tip().hash,
+            mining.pending.len()
+        );
+    } else if mining.chain.height() > 0 {
+        println!(
+            "Resumed height={} hash={}",
+            mining.chain.height(),
+            mining.chain.tip().hash
+        );
+    }
+    let (sender, snapshots) = watch::channel(initial_snapshot);
+    let (submissions, requests) = mpsc::channel(8);
+    tokio::try_join!(
+        connection.serve(snapshots, submissions),
+        mine_blocks(
+            mining,
+            &miner,
+            recipient.as_deref(),
+            blocks,
+            sender,
+            requests,
+        ),
+    )?;
     Ok(())
 }
 

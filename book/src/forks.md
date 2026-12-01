@@ -49,6 +49,6 @@ cargo run -- run-miner --blocks 1 --recipient carol --data-file branch-a.json --
 
 ### 為什麼有些交易能重新排隊
 
-礦工用 `--adopt-chain` 採用新鏈時，`run` 將取出的簽章交易逐筆交給 `queue_transaction`，用新鏈的帳本重新檢查。如果新分支已確認相同序號，就會被拒絕。如果序號與可用餘額仍符合規則，且佇列仍有空間，交易便能等下一塊重新確認。`requeued=` 顯示成功排回的數量。[main.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/main.rs)
+礦工用 `--adopt-chain` 採用新鏈時，`run_miner` 將取出的簽章交易逐筆交給 `queue_transaction`，用新鏈的帳本重新檢查。如果新分支已確認相同序號，就會被拒絕。如果序號與可用餘額仍符合規則，且佇列仍有空間，交易便能等下一塊重新確認。`requeued=` 顯示成功排回的數量。[main.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/main.rs)
 
 觀察節點也使用 `adopt_longer_chain`。如果共同高度比原本的鏈尾高度低，`accept_snapshot` 印出 `Reorganized`，並依新分支重算餘額。本章只用沒有簽章的示範轉帳，因此 Bob 在 A 分支收到的 10 單位不會回到佇列，切換後的餘額為 0。[connection.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/connection.rs)

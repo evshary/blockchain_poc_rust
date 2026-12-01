@@ -54,15 +54,15 @@ cargo run -- --transport tcp follow --balance bob
 
 第一次讀程式時，可以先找 `mine_next_block`，再回來看主程式怎麼呼叫它。
 
-`main` 解析 CLI 參數並交給 `run`，由 `run` 根據子指令決定角色。`run-miner` 建立礦工狀態，啟動通訊服務，再進入 `mine_blocks`。`follow` 則進入觀察節點的收取迴圈。礦工用 `tokio::select!` 等待兩類事件：計時器觸發就挖區塊，收到使用者交易就交給佇列。挖完指定數量後，計時器分支停用，網路仍取得最後一份快照。[main.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/main.rs)
+`main` 解析 CLI 參數並交給 `run`，由 `run` 根據子指令決定角色。收到 `run-miner` 時，`run_miner` 會建立礦工狀態，啟動通訊服務，再進入 `mine_blocks`。`follow` 則進入觀察節點的收取迴圈。礦工用 `tokio::select!` 等待兩類事件：計時器觸發就挖區塊，收到使用者交易就交給佇列。挖完指定數量後，計時器分支停用，網路仍取得最後一份快照。[main.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/main.rs)
 
 ### 區塊如何接到鏈尾
 
-`Blockchain` 把區塊依高度放在 `Vec<Block>`。索引 0 是 `Block::genesis()`，所以鏈的高度是區塊數減一。`mine_next_block` 先用 `tip()` 讀取鏈尾，將它的雜湊寫入新區塊的 `prev_hash`，依序放入獎勵、選用的示範轉帳和待處理交易。以下兩行是把候選區塊變成鏈的一部分的地方。[blockchain.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/blockchain.rs)
+`Blockchain` 把區塊依高度放在 `blocks` 欄位，型別是 `Vec<Block>`。索引 0 是 `Block::genesis()`，所以鏈的高度是區塊數減一。`mine_next_block` 先用 `tip()` 讀取鏈尾，將它的雜湊寫入新區塊的 `prev_hash`，依序放入獎勵、選用的示範轉帳和待處理交易。以下兩行是把候選區塊變成鏈的一部分的地方。[blockchain.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/blockchain.rs)
 
 ```rust,ignore
 consensus::find_proof_of_work(&mut block);
-self.0.push(block);
+self.blocks.push(block);
 ```
 
 `block_hash` 用固定的欄位順序編碼時間戳記、前一個雜湊、nonce 與交易。有簽章交易時，授權資料也會參與雜湊。`hash` 欄位存的是計算結果，重算時只使用上述輸入。`find_proof_of_work` 從 nonce 0 開始嘗試，雜湊符合 `000` 開頭時填入 `block.hash` 並返回。因此礦工需要反覆嘗試，驗證者只須拿區塊附帶的 nonce 計算一次。[consensus.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/consensus.rs)

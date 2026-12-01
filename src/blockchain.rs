@@ -40,7 +40,9 @@ impl Block {
 
 #[derive(Deserialize, Serialize)]
 #[serde(transparent)]
-pub struct Blockchain(Vec<Block>);
+pub struct Blockchain {
+    blocks: Vec<Block>,
+}
 
 pub struct ChainUpdate {
     pub common_height: usize,
@@ -49,7 +51,9 @@ pub struct ChainUpdate {
 
 impl Blockchain {
     pub fn new() -> Self {
-        Self(vec![Block::genesis()])
+        Self {
+            blocks: vec![Block::genesis()],
+        }
     }
 
     pub fn mine_next_block(
@@ -76,14 +80,14 @@ impl Blockchain {
             transactions,
         };
         consensus::find_proof_of_work(&mut block);
-        self.0.push(block);
+        self.blocks.push(block);
     }
 
     pub fn validate(&self) -> bool {
-        self.0.len() <= MAX_MINED_BLOCKS as usize + 1
-            && self.0.first() == Some(&Block::genesis())
+        self.blocks.len() <= MAX_MINED_BLOCKS as usize + 1
+            && self.blocks.first() == Some(&Block::genesis())
             && self
-                .0
+                .blocks
                 .windows(2)
                 .all(|pair| pair[1].valid_successor(&pair[0]))
             && self.ledger().is_ok()
@@ -94,7 +98,7 @@ impl Blockchain {
         &mut self,
         candidate: Self,
     ) -> Result<Option<ChainUpdate>, &'static str> {
-        if candidate.0.len() <= self.0.len() {
+        if candidate.blocks.len() <= self.blocks.len() {
             return Ok(None);
         }
         if !candidate.validate() {
@@ -102,14 +106,14 @@ impl Blockchain {
         }
 
         let shared_blocks = self
-            .0
+            .blocks
             .iter()
-            .zip(&candidate.0)
+            .zip(&candidate.blocks)
             .take_while(|(old, new)| old == new)
             .count();
         let previous = std::mem::replace(self, candidate);
         let orphaned_transactions = previous
-            .0
+            .blocks
             .into_iter()
             .skip(shared_blocks)
             .flat_map(|block| block.transactions)
@@ -123,11 +127,11 @@ impl Blockchain {
     }
 
     pub fn height(&self) -> usize {
-        self.0.len() - 1
+        self.blocks.len() - 1
     }
 
     pub fn tip(&self) -> &Block {
-        self.0
+        self.blocks
             .last()
             .expect("validated chains contain a genesis block")
     }
@@ -155,7 +159,7 @@ impl Blockchain {
 
     fn ledger(&self) -> Result<Ledger<'_>, &'static str> {
         let mut ledger = Ledger::default();
-        for block in self.0.iter().skip(1) {
+        for block in self.blocks.iter().skip(1) {
             ledger.apply_block(&block.transactions)?;
         }
         Ok(ledger)
@@ -174,6 +178,9 @@ mod tests {
         chain.mine_next_block("alice", None, Vec::new());
 
         let bytes = serde_json::to_vec(&chain).unwrap();
+        assert!(serde_json::from_slice::<serde_json::Value>(&bytes)
+            .unwrap()
+            .is_array());
         let received: Blockchain = serde_json::from_slice(&bytes).unwrap();
         assert!(received.validate());
         assert!(observer.adopt_longer_chain(chain).unwrap().is_some());
@@ -193,14 +200,14 @@ mod tests {
         assert_eq!(left.tip(), right.tip());
         assert_eq!(left.height(), 0);
         assert!(left.validate());
-        assert!(!Blockchain(Vec::new()).validate());
+        assert!(!Blockchain { blocks: Vec::new() }.validate());
     }
 
     #[test]
     fn detects_tampering_after_mining() {
         let mut chain = Blockchain::new();
         chain.mine_next_block("alice", None, Vec::new());
-        chain.0[1].transactions[0].receiver = "bob".to_owned();
+        chain.blocks[1].transactions[0].receiver = "bob".to_owned();
         assert!(!chain.validate());
     }
 
@@ -208,7 +215,7 @@ mod tests {
     fn rejects_a_matching_hash_below_the_required_difficulty() {
         let mut chain = Blockchain::new();
         chain.mine_next_block("alice", None, Vec::new());
-        let block = &mut chain.0[1];
+        let block = &mut chain.blocks[1];
         while block.hash.starts_with("000") {
             block.nonce += 1;
             block.hash = crate::consensus::block_hash(block);
@@ -220,8 +227,8 @@ mod tests {
     fn rejects_wrong_parent_even_with_valid_work() {
         let mut chain = Blockchain::new();
         chain.mine_next_block("alice", None, Vec::new());
-        chain.0[1].prev_hash.clear();
-        crate::consensus::find_proof_of_work(&mut chain.0[1]);
+        chain.blocks[1].prev_hash.clear();
+        crate::consensus::find_proof_of_work(&mut chain.blocks[1]);
         assert!(!chain.validate());
     }
 
@@ -229,8 +236,8 @@ mod tests {
     fn rejects_invalid_reward_even_with_valid_work() {
         let mut chain = Blockchain::new();
         chain.mine_next_block("alice", None, Vec::new());
-        chain.0[1].transactions[0].amount += 1;
-        crate::consensus::find_proof_of_work(&mut chain.0[1]);
+        chain.blocks[1].transactions[0].amount += 1;
+        crate::consensus::find_proof_of_work(&mut chain.blocks[1]);
         assert!(!chain.validate());
     }
 }
