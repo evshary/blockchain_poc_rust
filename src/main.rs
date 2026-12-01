@@ -3,118 +3,24 @@ mod blockchain;
 mod connection;
 mod consensus;
 
-use std::sync::{Arc, Mutex};
+use std::net::SocketAddr;
 
-use account::{Account, AccountManager};
-use blockchain::{Blockchain, Transaction};
+use account::AccountManager;
+use blockchain::{valid_address, Blockchain, MAX_MINED_BLOCKS};
 use clap::{Parser, Subcommand};
-use connection::Connection;
-use rand::{rngs::OsRng, TryRngCore};
+use connection::{Result, Transport};
+use tokio::{
+    sync::watch::{self, Sender},
+    time::{self, Duration},
+};
 
-struct Node {
-    connection: Mutex<Connection>,
-    _account: String,
-    blockchain: Blockchain,
-    _newpool: Vec<Transaction>,
-}
-
-impl Node {
-    fn new() -> Node {
-        tracing::debug!("Initialize the Node");
-
-        // TODO: Initialize the connection
-        let _ip = String::from("127.0.0.1");
-        let _port = 8080;
-        let connection = Connection::new();
-
-        Node {
-            connection: Mutex::new(connection),
-            _account: String::from(""),
-            blockchain: Blockchain::new(),
-            _newpool: Vec::new(),
-        }
-    }
-
-    async fn listening(&self) {
-        loop {
-            // TODO: The type should be get_packet_from_queue() -> (packet, address)
-            self.connection.lock().unwrap().get_packet_from_queue();
-            /* TODO:
-              Potential type:
-              1. keep alive
-                get the transaction and put it into mempool
-                compare the length of chain => get_hash if necessary
-              2. get_hash
-                Get the hash from Blockchain => send back
-              3. reply_hash
-                Compare the hash difference
-              4. get_blockdata
-                Get the required block from Blockchain => send back
-              5. reply_blockdata
-                Lock the Blockchain
-                for old block:
-                  push back to mempool
-                for new block:
-                  verify the blockdata
-                  remove the one in mempool
-                  update the Blockchain
-              6. get_peer
-                get it from Connection => send back
-              7. get balance
-                get it from Blockchain => send back
-              8. send_transaction
-                Verify (Consensus)
-                broadcast
-                put it into newpool
-            */
-            let mut rng = OsRng;
-            let new_transaction = Transaction {
-                sender: String::from("A"),
-                receiver: String::from("B"),
-                amount: rng.try_next_u64().unwrap() % 100,
-                fee: rng.try_next_u64().unwrap() % 10,
-                message: String::from("Hello"),
-            };
-            // Put the transaction into mempool according to the fee (from large to small)
-            {
-                let mut mempool = self.blockchain.mempool.lock().unwrap();
-                let pos = mempool
-                    .binary_search_by(|tx| tx.fee.cmp(&new_transaction.fee).reverse())
-                    .unwrap_or_else(|e| e);
-                mempool.insert(pos, new_transaction);
-            }
-            tokio::time::sleep(tokio::time::Duration::from_millis(1000)).await;
-        }
-    }
-
-    async fn keep_alive(&self) {
-        // TODO: Keepalive implementation
-        //   broadcast new_pool
-        //   Put them into mempool
-    }
-
-    fn mining(&self, account: Account) {
-        loop {
-            self.blockchain.mining(&account.address);
-        }
-    }
-}
-
-/// Rust blockchain POC for wallet management and blockchain interaction
+/// Simulate a proof-of-work blockchain with a miner and observing nodes.
 #[derive(Parser)]
-#[command(
-    version = "0.1",
-    author = "CY",
-    about = "Rust blockchain POC for wallet management and blockchain interaction"
-)]
+#[command(version)]
 struct Cli {
-    /// IP address to connect to
-    #[arg(short, long)]
-    connect: Option<String>,
-
-    /// IP address to listen on
-    #[arg(short, long)]
-    listen: Option<String>,
+    /// Network transport for the miner or observer.
+    #[arg(long, global = true, value_enum, default_value = "tcp")]
+    transport: Transport,
 
     #[command(subcommand)]
     command: Commands,
@@ -122,74 +28,103 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// List all wallets
+    /// List wallets in the current directory.
     ListWallet,
-    /// Create a new wallet
-    CreateWallet {
-        /// The name of the wallet
-        account: String,
+    /// Create a wallet in the current directory.
+    CreateWallet { account: String },
+    /// Mine demo blocks and serve the resulting chain until stopped.
+    RunMiner {
+        /// Optional wallet name. Uses the demo address alice when omitted.
+        account: Option<String>,
+        #[arg(short, long, default_value = "127.0.0.1:8080")]
+        listen: SocketAddr,
+        /// Number of blocks to mine after genesis.
+        #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_MINED_BLOCKS)))]
+        blocks: u32,
+        /// Include a demo transfer of 10 units to this address in every block.
+        #[arg(long)]
+        recipient: Option<String>,
     },
-    /// Get the balance of a wallet
-    GetBalance {
-        /// The account address to check balance
-        account: String,
+    /// Receive and validate the miner's chain.
+    Follow {
+        #[arg(short, long, default_value = "127.0.0.1:8080")]
+        connect: SocketAddr,
+        /// Display this address's confirmed balance whenever the chain grows.
+        #[arg(long)]
+        balance: Option<String>,
     },
-    /// Make a transaction
-    Transaction {
-        /// The account to send
-        from_account: String,
-        /// The recipient's address
-        to_addr: String,
-        /// The amount to send
-        amount: u64,
-    },
-    /// Run miner node
-    RunMiner { account: String },
 }
 
 #[tokio::main]
-async fn main() {
-    // Initialize the logger
+async fn main() -> Result<()> {
     tracing_subscriber::fmt::init();
-
     let args = Cli::parse();
 
     match args.command {
-        Commands::ListWallet => {
-            AccountManager::print_accounts();
-            return;
-        }
+        Commands::ListWallet => AccountManager::print_accounts(),
         Commands::CreateWallet { account } => {
-            let account = AccountManager::create_account(account.to_string());
-            println!("Account {} is created.", account.name);
-            return;
+            let account = AccountManager::create_account(account);
+            println!(
+                "Account {} is created. Address: {}",
+                account.name, account.address
+            );
         }
-        Commands::GetBalance { account: _ } => {
-            // TODO
-        }
-        Commands::Transaction {
-            from_account: _,
-            to_addr: _,
-            amount: _,
+        Commands::RunMiner {
+            account,
+            listen,
+            blocks,
+            recipient,
         } => {
-            // TODO
+            let miner = account.map_or_else(
+                || "alice".to_owned(),
+                |name| AccountManager::load_account(name).address,
+            );
+            check_address(&miner)?;
+            if let Some(address) = &recipient {
+                check_address(address)?;
+            }
+
+            let chain = Blockchain::new();
+            let (sender, snapshots) = watch::channel(serde_json::to_vec(&chain)?);
+            tokio::try_join!(
+                connection::serve(args.transport, listen, snapshots),
+                mine_blocks(chain, &miner, recipient.as_deref(), blocks, sender),
+            )?;
         }
-        Commands::RunMiner { account } => {
-            // TODO: Use the account to receive mining money
-            let account = AccountManager::load_account(account);
-            // TODO: Initialize the connection and put it into Node
-            let _connection = Connection::new();
-
-            let node = Arc::new(Node::new());
-
-            // Listening and Keepalive
-            let listening_node = node.clone();
-            tokio::spawn(async move { listening_node.listening().await });
-            let keep_alive_node = node.clone();
-            tokio::spawn(async move { keep_alive_node.keep_alive().await });
-
-            // Mining
-            node.mining(account);
+        Commands::Follow { connect, balance } => {
+            connection::follow(args.transport, connect, balance.as_deref()).await?;
         }
     }
+    Ok(())
+}
+
+async fn mine_blocks(
+    mut chain: Blockchain,
+    miner: &str,
+    recipient: Option<&str>,
+    count: u32,
+    snapshots: Sender<Vec<u8>>,
+) -> Result<()> {
+    for _ in 0..count {
+        time::sleep(Duration::from_secs(1)).await;
+        chain.mine_next_block(miner, recipient);
+        snapshots.send_replace(serde_json::to_vec(&chain)?);
+
+        let block = chain.tip();
+        println!(
+            "Mined height={} hash={} prev_hash={} nonce={}",
+            chain.height(),
+            block.hash,
+            block.prev_hash,
+            block.nonce
+        );
+    }
+    Ok(())
+}
+
+fn check_address(address: &str) -> Result<()> {
+    if !valid_address(address) {
+        return Err("demo addresses must contain 1–128 ASCII letters or digits".into());
+    }
+    Ok(())
 }
