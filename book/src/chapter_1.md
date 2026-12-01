@@ -54,7 +54,7 @@ cargo run -- --transport tcp follow --balance bob
 
 第一次讀程式時，可以先找 `mine_next_block`，再回來看主程式怎麼呼叫它。
 
-`main` 根據子指令決定角色。`run-miner` 建立礦工狀態，啟動通訊服務，再進入 `mine_blocks`。`follow` 則進入觀察節點的收取迴圈。礦工用 `tokio::select!` 等待兩類事件：計時器觸發就挖區塊，收到使用者交易就交給佇列。挖完指定數量後，計時器分支停用，網路仍取得最後一份快照。[main.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/main.rs)
+`main` 解析 CLI 參數並交給 `run`，由 `run` 根據子指令決定角色。`run-miner` 建立礦工狀態，啟動通訊服務，再進入 `mine_blocks`。`follow` 則進入觀察節點的收取迴圈。礦工用 `tokio::select!` 等待兩類事件：計時器觸發就挖區塊，收到使用者交易就交給佇列。挖完指定數量後，計時器分支停用，網路仍取得最後一份快照。[main.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/main.rs)
 
 ### 區塊如何接到鏈尾
 

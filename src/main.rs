@@ -5,7 +5,7 @@ mod consensus;
 mod storage;
 mod transaction;
 
-use std::{net::SocketAddr, path::PathBuf};
+use std::{net::SocketAddr, path::PathBuf, process::ExitCode};
 
 use account::AccountManager;
 use blockchain::{Blockchain, MAX_MINED_BLOCKS};
@@ -75,12 +75,20 @@ enum Commands {
 }
 
 #[tokio::main]
-async fn main() -> Result<()> {
+async fn main() -> ExitCode {
     tracing_subscriber::fmt::init();
-    let args = Cli::parse();
+    match run(Cli::parse()).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("Error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
 
+async fn run(args: Cli) -> Result<()> {
     match args.command {
-        Commands::ListWallet => AccountManager::print_accounts(),
+        Commands::ListWallet => AccountManager::print_accounts()?,
         Commands::CreateWallet { account } => {
             let account = AccountManager::create_account(account)?;
             println!(
@@ -96,10 +104,10 @@ async fn main() -> Result<()> {
             data_file,
             adopt_chain,
         } => {
-            let miner = account.map_or_else(
-                || "alice".to_owned(),
-                |name| AccountManager::load_account(name).address,
-            );
+            let miner = match account {
+                Some(name) => AccountManager::load_account(&name)?.address,
+                None => "alice".to_owned(),
+            };
             check_address(&miner)?;
             if let Some(address) = &recipient {
                 check_address(address)?;
@@ -175,7 +183,7 @@ async fn main() -> Result<()> {
             connect,
         } => {
             check_address(&recipient)?;
-            let wallet = AccountManager::load_account(account);
+            let wallet = AccountManager::load_account(&account)?;
             let tx = Transaction::signed(&wallet, &recipient, amount, sequence);
             connection::submit(args.transport, connect, &tx).await?;
             println!("Transaction queued for the next block");

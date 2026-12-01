@@ -20,7 +20,7 @@ cargo run -- run-miner --blocks 1 --recipient bob --data-file chain.json
 
 ### 啟動時決定從哪個區塊開始
 
-`main` 看到 `--data-file` 便呼叫 `storage::load_or_create`。指定的檔案還沒建立時，從 `Blockchain::new()` 開始。已存在的檔案要通過 `decode_chain` 的 JSON 解析與區塊鏈驗證，才會交給礦工繼續使用。檔案毀損時，指令回報錯誤，原檔會留在磁碟上。[main.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/main.rs) [storage.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/storage.rs)
+`run` 看到 `--data-file` 便呼叫 `storage::load_or_create`。指定的檔案還沒建立時，從 `Blockchain::new()` 開始。已存在的檔案要通過 `decode_chain` 的 JSON 解析與區塊鏈驗證，才會交給礦工繼續使用。檔案毀損時，指令回報錯誤，原檔會留在磁碟上。[main.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/main.rs) [storage.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/storage.rs)
 
 ### 同一份快照怎麼寫入磁碟與送上網路
 

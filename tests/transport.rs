@@ -26,13 +26,13 @@ async fn zenoh_syncs_a_late_observer() {
 }
 
 async fn check_late_observer(transport: &str) {
-    let address = available_address().await.to_string();
+    let listen = miner_listen_address(transport).await;
 
     let mut miner = node(transport)
         .args([
             "run-miner",
             "--listen",
-            &address,
+            &listen.to_string(),
             "--blocks",
             "2",
             "--recipient",
@@ -41,6 +41,9 @@ async fn check_late_observer(transport: &str) {
         .spawn()
         .unwrap();
     let mut miner_output = BufReader::new(miner.stdout.take().unwrap());
+    let address = bound_miner_address(listen, &mut miner_output)
+        .await
+        .to_string();
     let mined = wait_for_line(&mut miner_output, "Mined height=2 hash=").await;
     let hash = mined.split_ascii_whitespace().next().unwrap();
     assert!(hash.starts_with("000") && hash.len() == 64);
@@ -68,20 +71,21 @@ async fn zenoh_recovers_from_a_disconnected_link() {
 async fn check_reconnection(transport: &str) {
     let link = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let link_address = link.local_addr().unwrap();
-    let address = available_address().await;
-    let mut proxy = forward_connections(link, address);
+    let listen = miner_listen_address(transport).await;
 
     let mut miner = node(transport)
         .args([
             "run-miner",
             "--listen",
-            &address.to_string(),
+            &listen.to_string(),
             "--blocks",
             "9",
         ])
         .spawn()
         .unwrap();
     let mut miner_output = BufReader::new(miner.stdout.take().unwrap());
+    let address = bound_miner_address(listen, &mut miner_output).await;
+    let mut proxy = forward_connections(link, address);
     wait_for_line(&mut miner_output, "Mined height=1 hash=").await;
     let mut observer = node(transport)
         .args(["follow", "--connect", &link_address.to_string()])
@@ -130,13 +134,23 @@ async fn check_signed_transfer(transport: &str) {
         .unwrap();
     assert!(wallet.status.success());
 
-    let address = available_address().await.to_string();
+    let listen = miner_listen_address(transport).await;
     let mut miner = node(transport)
         .current_dir(&directory.0)
-        .args(["run-miner", "alice", "--listen", &address, "--blocks", "8"])
+        .args([
+            "run-miner",
+            "alice",
+            "--listen",
+            &listen.to_string(),
+            "--blocks",
+            "8",
+        ])
         .spawn()
         .unwrap();
     let mut miner_output = BufReader::new(miner.stdout.take().unwrap());
+    let address = bound_miner_address(listen, &mut miner_output)
+        .await
+        .to_string();
     wait_for_line(&mut miner_output, "Mined height=1 hash=").await;
 
     let mut observer = node(transport)
@@ -199,15 +213,78 @@ async fn creating_a_wallet_twice_preserves_the_original_file() {
 }
 
 #[tokio::test]
+async fn missing_and_invalid_wallets_report_actionable_errors() {
+    let directory = TestDirectory::new();
+    let send = || {
+        let mut command = node("tcp");
+        command
+            .current_dir(&directory.0)
+            .args(["send-transaction", "alice", "bob", "15", "1"]);
+        command
+    };
+
+    let missing = send().output().await.unwrap();
+    assert!(!missing.status.success());
+    let error = String::from_utf8_lossy(&missing.stderr);
+    assert!(error.contains("wallet alice.json not found"));
+    assert!(error.contains("create-wallet alice"));
+    assert!(!error.contains("panicked"));
+
+    fs::write(
+        directory.0.join("alice.json"),
+        r#"{
+        "name": "alice", "address": "alice", "public_key_hex": "", "private_key_hex": "broken"
+    }"#,
+    )
+    .unwrap();
+    let corrupt = send().output().await.unwrap();
+    assert!(!corrupt.status.success());
+    let error = String::from_utf8_lossy(&corrupt.stderr);
+    assert!(error.contains("invalid wallet alice.json"));
+    assert!(error.contains("invalid private key encoding or length"));
+    assert!(!error.contains("panicked"));
+}
+
+#[tokio::test]
+async fn listing_wallets_skips_json_directories_and_chain_snapshots() {
+    let directory = TestDirectory::new();
+    fs::create_dir(directory.0.join("examples.json")).unwrap();
+    fs::write(directory.0.join("chain.json"), "[]").unwrap();
+    assert!(node("tcp")
+        .current_dir(&directory.0)
+        .args(["create-wallet", "alice"])
+        .output()
+        .await
+        .unwrap()
+        .status
+        .success());
+
+    let listed = node("tcp")
+        .current_dir(&directory.0)
+        .arg("list-wallet")
+        .output()
+        .await
+        .unwrap();
+    assert!(listed.status.success());
+    let wallets = String::from_utf8_lossy(&listed.stdout);
+    assert_eq!(
+        wallets
+            .lines()
+            .filter(|line| line.starts_with("Account: "))
+            .collect::<Vec<_>>(),
+        ["Account: alice"]
+    );
+}
+
+#[tokio::test]
 async fn miner_resumes_from_a_valid_chain_file() {
     let directory = TestDirectory::new();
     let data_file = directory.0.join("chain.json");
-    let address = available_address().await.to_string();
     let mut command = node("tcp");
     command.args([
         "run-miner",
         "--listen",
-        &address,
+        "127.0.0.1:0",
         "--blocks",
         "1",
         "--recipient",
@@ -231,6 +308,7 @@ async fn miner_resumes_from_a_valid_chain_file() {
         wait_for_line(&mut output, "Resumed height=1 hash=").await,
         first_hash
     );
+    let address = wait_for_line(&mut output, "TCP listening on ").await;
     let second = wait_for_line(&mut output, "Mined height=2 hash=").await;
     assert_eq!(
         second.split_ascii_whitespace().nth(1).unwrap(),
@@ -417,12 +495,27 @@ impl Drop for TestDirectory {
     }
 }
 
-async fn available_address() -> SocketAddr {
+async fn miner_listen_address(transport: &str) -> SocketAddr {
+    if transport == "tcp" {
+        return "127.0.0.1:0".parse().unwrap();
+    }
+
     TcpListener::bind("127.0.0.1:0")
         .await
         .unwrap()
         .local_addr()
         .unwrap()
+}
+
+async fn bound_miner_address(listen: SocketAddr, output: impl AsyncBufRead + Unpin) -> SocketAddr {
+    if listen.port() == 0 {
+        wait_for_line(output, "TCP listening on ")
+            .await
+            .parse()
+            .unwrap()
+    } else {
+        listen
+    }
 }
 
 fn forward_connections(listener: TcpListener, target: SocketAddr) -> JoinHandle<()> {

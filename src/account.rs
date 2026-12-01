@@ -19,18 +19,19 @@ impl AccountManager {
         Ok(account)
     }
 
-    pub fn load_account(name: String) -> Account {
-        AccountFile::load_account_from_file(&name)
+    pub fn load_account(name: &str) -> io::Result<Account> {
+        AccountFile::load_account_from_file(name)
     }
 
-    pub fn print_accounts() {
-        let accounts = AccountFile::list_accounts();
+    pub fn print_accounts() -> io::Result<()> {
+        let accounts = AccountFile::list_accounts()?;
         for account in accounts.iter() {
             println!("Account: {}", account.name);
             println!("Address: {}", account.address);
             println!("Public Key: {}", account.public_key);
             println!();
         }
+        Ok(())
     }
 }
 
@@ -66,52 +67,78 @@ impl AccountFile {
         Ok(())
     }
 
-    fn load_account_from_file(name: &String) -> Account {
+    fn load_account_from_file(name: &str) -> io::Result<Account> {
         let filename = format!("{name}.json");
-        let data = fs::read_to_string(&filename).expect("Unable to read account file");
-        let loaded_account: AccountFile =
-            serde_json::from_str(&data).expect("Unable to parse account JSON");
-
-        tracing::debug!(
-            "Account '{}' is loaded from {} successfully!",
-            name,
-            filename
-        );
-        loaded_account.into_account()
+        let bytes = fs::read(&filename).map_err(|error| {
+            let message = if error.kind() == io::ErrorKind::NotFound {
+                format!("wallet {filename} not found. Run `blockchain_poc create-wallet {name}` or select an existing wallet.")
+            } else {
+                format!("cannot read wallet {filename}: {error}")
+            };
+            io::Error::new(error.kind(), message)
+        })?;
+        let invalid_wallet = |reason| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("invalid wallet {filename}: {reason}"),
+            )
+        };
+        let wallet: Self = serde_json::from_slice(&bytes).map_err(|error| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("invalid wallet {filename}: {error}"),
+            )
+        })?;
+        wallet.into_account().map_err(invalid_wallet)
     }
 
-    fn into_account(self) -> Account {
-        let private_key_bytes = hex::decode(self.private_key_hex).expect("Hex decode failed");
-        let public_key_bytes = hex::decode(self.public_key_hex).expect("Hex decode failed");
-        let private_key = SecretKey::from_secret_bytes(
-            private_key_bytes
-                .try_into()
-                .expect("Invalid SecretKey length"),
-        )
-        .expect("Invalid SecretKey");
-        let public_key = PublicKey::from_slice(&public_key_bytes).expect("Invalid PublicKey");
+    fn into_account(self) -> Result<Account, &'static str> {
+        let mut private_key_bytes = [0; 32];
+        hex::decode_to_slice(self.private_key_hex, &mut private_key_bytes)
+            .map_err(|_| "invalid private key encoding or length")?;
+        let private_key =
+            SecretKey::from_secret_bytes(private_key_bytes).map_err(|_| "invalid private key")?;
+        let public_key_bytes =
+            hex::decode(self.public_key_hex).map_err(|_| "invalid public key encoding")?;
+        let public_key =
+            PublicKey::from_slice(&public_key_bytes).map_err(|_| "invalid public key")?;
+        if PublicKey::from_secret_key(&private_key) != public_key
+            || Account::generate_address(&public_key.serialize()) != self.address
+        {
+            return Err("address or public key does not match the private key");
+        }
 
-        Account {
+        Ok(Account {
             name: self.name,
             address: self.address,
             public_key,
             private_key,
-        }
+        })
     }
 
-    fn list_accounts() -> Vec<Account> {
+    fn list_accounts() -> io::Result<Vec<Account>> {
         let mut accounts = Vec::new();
-        let paths = fs::read_dir(".").expect("Unable to read directory");
-        for path in paths {
-            let path = path.expect("Unable to read path");
-            if path.path().extension().unwrap_or_default() == "json" {
-                let data = fs::read_to_string(path.path()).expect("Unable to read JSON file");
-                if let Ok(wallet) = serde_json::from_str::<Self>(&data) {
-                    accounts.push(wallet.into_account());
+        for entry in fs::read_dir(".")? {
+            let entry = entry?;
+            let path = entry.path();
+            if path.extension().unwrap_or_default() != "json" || !entry.file_type()?.is_file() {
+                continue;
+            }
+            let bytes = match fs::read(&path) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    eprintln!("Cannot read {}: {error}", path.display());
+                    continue;
+                }
+            };
+            if let Ok(wallet) = serde_json::from_slice::<Self>(&bytes) {
+                match wallet.into_account() {
+                    Ok(account) => accounts.push(account),
+                    Err(error) => eprintln!("Invalid wallet {}: {error}", path.display()),
                 }
             }
         }
-        accounts
+        Ok(accounts)
     }
 }
 

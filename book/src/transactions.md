@@ -24,6 +24,8 @@ cargo run -- --transport tcp send-transaction alice bob 15 1
 
 CLI 收到「Transaction queued for the next block」時，礦工已驗證簽章、序號和可用餘額，交易在佇列裡。礦工把交易放入下一個區塊後，觀察節點在驗證成功的高度印出 `Balance bob: 15`。若看到 `miner has finished mining`，停止礦工與觀察節點，再從本節第一條礦工指令開始。
 
+若看到 `wallet alice.json not found`，確認終端機位於建立錢包時的目錄，再用 `cargo run -- list-wallet` 查已有的名稱。如果還沒建立，執行 `cargo run -- create-wallet alice`。若看到 `invalid wallet`，訊息會指出檔名和原因，可以改用另一個有效的示範錢包。
+
 ## 交易何時算確認
 
 錢包用私鑰簽署發送地址、接收地址、金額與交易序號。礦工用公鑰確認簽章，並用公鑰推導發送地址。序號從 1 開始，每筆成功入塊的簽章交易增加一次。重送相同交易時，由於序號已使用，礦工會拒絕。
