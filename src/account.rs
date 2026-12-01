@@ -66,11 +66,17 @@ impl AccountFile {
         let loaded_account: AccountFile =
             serde_json::from_str(&data).expect("Unable to parse account JSON");
 
-        // Extract the public key and private key from the loaded account
-        let private_key_bytes =
-            hex::decode(loaded_account.private_key_hex).expect("Hex decode failed");
-        let public_key_bytes =
-            hex::decode(loaded_account.public_key_hex).expect("Hex decode failed");
+        tracing::debug!(
+            "Account '{}' is loaded from {} successfully!",
+            name,
+            filename
+        );
+        loaded_account.into_account()
+    }
+
+    fn into_account(self) -> Account {
+        let private_key_bytes = hex::decode(self.private_key_hex).expect("Hex decode failed");
+        let public_key_bytes = hex::decode(self.public_key_hex).expect("Hex decode failed");
         let private_key = SecretKey::from_secret_bytes(
             private_key_bytes
                 .try_into()
@@ -79,15 +85,9 @@ impl AccountFile {
         .expect("Invalid SecretKey");
         let public_key = PublicKey::from_slice(&public_key_bytes).expect("Invalid PublicKey");
 
-        tracing::debug!(
-            "Account '{}' is loaded from {} successfully!",
-            name,
-            filename
-        );
-
         Account {
-            name: loaded_account.name,
-            address: loaded_account.address,
+            name: self.name,
+            address: self.address,
             public_key,
             private_key,
         }
@@ -99,9 +99,10 @@ impl AccountFile {
         for path in paths {
             let path = path.expect("Unable to read path");
             if path.path().extension().unwrap_or_default() == "json" {
-                let filename = path.file_name().into_string().unwrap();
-                let account_name = filename.trim_end_matches(".json").to_string();
-                accounts.push(AccountFile::load_account_from_file(&account_name));
+                let data = fs::read_to_string(path.path()).expect("Unable to read JSON file");
+                if let Ok(wallet) = serde_json::from_str::<Self>(&data) {
+                    accounts.push(wallet.into_account());
+                }
             }
         }
         accounts

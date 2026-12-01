@@ -172,6 +172,64 @@ async fn check_signed_transfer(transport: &str) {
     wait_for_line(&mut output, "Balance bob: 15").await;
 }
 
+#[tokio::test]
+async fn miner_resumes_from_a_valid_chain_file() {
+    let directory = TestDirectory::new();
+    let data_file = directory.0.join("chain.json");
+    let address = available_address().await.to_string();
+    let mut command = node("tcp");
+    command.args([
+        "run-miner",
+        "--listen",
+        &address,
+        "--blocks",
+        "1",
+        "--recipient",
+        "bob",
+        "--data-file",
+        data_file.to_str().unwrap(),
+    ]);
+
+    let mut miner = command.spawn().unwrap();
+    let first = wait_for_line(
+        BufReader::new(miner.stdout.take().unwrap()),
+        "Mined height=1 hash=",
+    )
+    .await;
+    let first_hash = first.split_ascii_whitespace().next().unwrap();
+    miner.kill().await.unwrap();
+
+    let mut miner = command.spawn().unwrap();
+    let mut output = BufReader::new(miner.stdout.take().unwrap());
+    assert_eq!(
+        wait_for_line(&mut output, "Resumed height=1 hash=").await,
+        first_hash
+    );
+    let second = wait_for_line(&mut output, "Mined height=2 hash=").await;
+    assert_eq!(
+        second.split_ascii_whitespace().nth(1).unwrap(),
+        format!("prev_hash={first_hash}")
+    );
+
+    let mut observer = node("tcp")
+        .args(["follow", "--connect", &address, "--balance", "bob"])
+        .spawn()
+        .unwrap();
+    let mut output = BufReader::new(observer.stdout.take().unwrap());
+    wait_for_line(&mut output, "Synced height=2 hash=").await;
+    assert_eq!(wait_for_line(&mut output, "Balance bob: ").await, "20");
+    miner.kill().await.unwrap();
+
+    fs::write(&data_file, "[]").unwrap();
+    let rejected = timeout(Duration::from_secs(3), command.output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("invalid blockchain"));
+    assert_eq!(fs::read_to_string(data_file).unwrap(), "[]");
+}
+
 struct TestDirectory(PathBuf);
 
 impl TestDirectory {

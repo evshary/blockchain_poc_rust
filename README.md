@@ -40,7 +40,7 @@ cargo run -- --transport zenoh follow --balance bob
 - [計算與驗證工作量證明](src/consensus.rs) 的 `find_proof_of_work` 逐個嘗試 nonce。收到區塊的節點只需使用區塊已有的 nonce 重算一次。
 - [傳送與接收鏈快照](src/connection.rs) 的 `serve` 和 `follow` 根據 `--transport` 選擇通訊方式，再由共同的 `accept_snapshot` 驗證並更新本機鏈。
 
-每輪鏈資料保存在記憶體，可挖 1 到 100 個區塊，預設 20 個。本範例採單一礦工模型，區塊包含挖礦獎勵，也可包含示範轉帳或錢包發出的簽章交易。可用 `cargo run -- create-wallet alice` 建立本機錢包，再指定 `run-miner alice` 使用該錢包地址。錢包檔含未加密的私鑰，請使用示範用錢包。
+鏈資料預設保存在記憶體，可挖 1 到 100 個區塊，預設 20 個。本範例採單一礦工模型，區塊包含挖礦獎勵，也可包含示範轉帳或錢包發出的簽章交易。可用 `cargo run -- create-wallet alice` 建立本機錢包，再指定 `run-miner alice` 使用該錢包地址。錢包檔含未加密的私鑰，請使用示範用錢包。
 
 執行 `cargo test` 會測試區塊與交易規則、TCP 訊框，以及兩種傳輸各自啟動礦工與觀察節點的同步流程。更完整的資料流見 [mdBook](book/src/chapter_1.md)。
 
@@ -71,3 +71,13 @@ cargo run -- --transport tcp send-transaction alice bob 15 1
 ```
 
 CLI 收到「Transaction queued for the next block」時，礦工已驗證簽章、序號和可用餘額，交易在佇列裡。礦工把交易放入下一個區塊後，觀察節點在驗證成功的高度印出 `Balance bob: 15`。重跑時可把三條指令一起換成 `--transport zenoh`。
+
+## 重啟後繼續挖礦
+
+挖完第一個區塊後按 Ctrl+C，再執行完全相同的指令。
+
+```sh
+cargo run -- run-miner --blocks 1 --recipient bob --data-file chain.json
+```
+
+第二次會顯示 `Resumed height=1`，然後挖出高度 2。高度 2 的 `prev_hash` 會等於第一次印出的 `hash`。重新以 `cargo run -- follow --balance bob` 同步後，Bob 的餘額會是 20。請讓一個礦工使用一份資料檔。每輪的 `--blocks` 指本次新增的區塊數，整條鏈上限仍是 100 個挖出的區塊。

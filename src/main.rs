@@ -2,9 +2,13 @@ mod account;
 mod blockchain;
 mod connection;
 mod consensus;
+mod storage;
 mod transaction;
 
-use std::net::SocketAddr;
+use std::{
+    net::SocketAddr,
+    path::{Path, PathBuf},
+};
 
 use account::AccountManager;
 use blockchain::{Blockchain, MAX_MINED_BLOCKS};
@@ -40,12 +44,15 @@ enum Commands {
         account: Option<String>,
         #[arg(short, long, default_value = "127.0.0.1:8080")]
         listen: SocketAddr,
-        /// Number of blocks to mine after genesis.
+        /// Number of new blocks to mine.
         #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_MINED_BLOCKS)))]
         blocks: u32,
         /// Include a demo transfer of 10 units to this address in every block.
         #[arg(long)]
         recipient: Option<String>,
+        /// Save confirmed blocks here and resume from this file if it exists.
+        #[arg(long)]
+        data_file: Option<PathBuf>,
     },
     /// Sign a transfer with a local wallet and submit it to the miner.
     SendTransaction {
@@ -86,6 +93,7 @@ async fn main() -> Result<()> {
             listen,
             blocks,
             recipient,
+            data_file,
         } => {
             let miner = account.map_or_else(
                 || "alice".to_owned(),
@@ -96,7 +104,23 @@ async fn main() -> Result<()> {
                 check_address(address)?;
             }
 
-            let chain = Blockchain::new();
+            let chain = match data_file.as_deref() {
+                Some(path) => storage::load_or_create(path)?,
+                None => Blockchain::new(),
+            };
+            if chain.height() + blocks as usize > MAX_MINED_BLOCKS as usize {
+                return Err(format!(
+                    "chain height plus new blocks cannot exceed {MAX_MINED_BLOCKS}"
+                )
+                .into());
+            }
+            if chain.height() > 0 {
+                println!(
+                    "Resumed height={} hash={}",
+                    chain.height(),
+                    chain.tip().hash
+                );
+            }
             let (sender, snapshots) = watch::channel(serde_json::to_vec(&chain)?);
             let (submissions, requests) = mpsc::channel(8);
             tokio::try_join!(
@@ -107,7 +131,8 @@ async fn main() -> Result<()> {
                     recipient.as_deref(),
                     blocks,
                     sender,
-                    requests
+                    requests,
+                    data_file.as_deref(),
                 ),
             )?;
         }
@@ -138,6 +163,7 @@ async fn mine_blocks(
     count: u32,
     snapshots: watch::Sender<Vec<u8>>,
     mut submissions: mpsc::Receiver<Submission>,
+    data_file: Option<&Path>,
 ) -> Result<()> {
     let delay = Duration::from_secs(1);
     let mut interval = time::interval_at(time::Instant::now() + delay, delay);
@@ -150,7 +176,12 @@ async fn mine_blocks(
             _ = interval.tick(), if remaining > 0 => {
                 chain.mine_next_block(miner, recipient, std::mem::take(&mut pending));
                 remaining -= 1;
-                snapshots.send_replace(serde_json::to_vec(&chain)?);
+                let snapshot = serde_json::to_vec(&chain)?;
+                if let Some(path) = data_file {
+                    storage::save(path, &snapshot)
+                        .map_err(|error| format!("cannot save {}: {error}", path.display()))?;
+                }
+                snapshots.send_replace(snapshot);
 
                 let block = chain.tip();
                 println!(
