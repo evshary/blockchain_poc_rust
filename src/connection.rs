@@ -112,6 +112,7 @@ async fn zenoh_session(address: SocketAddr, endpoints_key: &str) -> Result<zenoh
     let mut config = zenoh::Config::default();
     config.insert_json5("mode", "\"peer\"")?;
     config.insert_json5("scouting/multicast/enabled", "false")?;
+    config.insert_json5("scouting/gossip/enabled", "false")?;
     config.insert_json5(
         endpoints_key,
         &serde_json::to_string(&[format!("tcp/{address}")])?,

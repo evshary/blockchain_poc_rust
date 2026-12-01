@@ -43,3 +43,9 @@ cargo run -- --transport zenoh follow --balance bob
 每輪鏈資料保存在記憶體，可挖 1 到 100 個區塊，預設 20 個。本範例採單一礦工模型，交易限挖礦獎勵及選用的示範轉帳。可用 `cargo run -- create-wallet alice` 建立本機錢包，再指定 `run-miner alice` 使用該錢包地址。錢包檔含未加密的私鑰，請使用示範用錢包。
 
 執行 `cargo test` 會測試區塊與交易規則、TCP 訊框，以及兩種傳輸各自啟動礦工與觀察節點的同步流程。更完整的資料流見 [mdBook](book/src/chapter_1.md)。
+
+## 在兩台主機上同步
+
+在礦工所在的主機執行 `cargo run -- --transport tcp run-miner --listen 0.0.0.0:8080 --recipient bob`。在另一台主機執行 `cargo run -- --transport tcp follow --connect 礦工的IP:8080 --balance bob`，並將 `礦工的IP` 換成可連到該主機的 IP。要試 Zenoh 就在兩端一起換成 `--transport zenoh`。請在可信任的網路上執行示範，並讓兩端能透過指定的 TCP 埠通訊。
+
+比對兩端同高度的雜湊，並確認 Bob 的餘額是該高度乘以 10。暫時中斷網路再恢復時，讓礦工與觀察節點繼續執行。觀察節點重新收到快照後，會追上礦工的高度。
