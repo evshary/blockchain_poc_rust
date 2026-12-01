@@ -2,10 +2,7 @@ use std::fs;
 
 use base58::ToBase58;
 use ripemd::Ripemd160;
-use secp256k1::{
-    hashes::{sha256, Hash},
-    Message, PublicKey, Secp256k1, SecretKey,
-};
+use secp256k1::{ecdsa, Message, PublicKey, SecretKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -48,7 +45,7 @@ impl AccountFile {
             name: account.name.clone(),
             address: account.address.clone(),
             public_key_hex: hex::encode(account.public_key.serialize()),
-            private_key_hex: hex::encode(account.private_key.secret_bytes()),
+            private_key_hex: hex::encode(account.private_key.to_secret_bytes()),
         };
 
         let filename = format!("{}.json", account.name);
@@ -74,7 +71,12 @@ impl AccountFile {
             hex::decode(loaded_account.private_key_hex).expect("Hex decode failed");
         let public_key_bytes =
             hex::decode(loaded_account.public_key_hex).expect("Hex decode failed");
-        let private_key = SecretKey::from_slice(&private_key_bytes).expect("Invalid SecretKey");
+        let private_key = SecretKey::from_secret_bytes(
+            private_key_bytes
+                .try_into()
+                .expect("Invalid SecretKey length"),
+        )
+        .expect("Invalid SecretKey");
         let public_key = PublicKey::from_slice(&public_key_bytes).expect("Invalid PublicKey");
 
         tracing::debug!(
@@ -116,11 +118,9 @@ pub struct Account {
 impl Account {
     /// Create an account and write it to a file
     fn new(name: String) -> Account {
-        let secp = Secp256k1::new();
-
         // Generate keys
-        let private_key = SecretKey::new(&mut secp256k1::rand::thread_rng());
-        let public_key = PublicKey::from_secret_key(&secp, &private_key);
+        let private_key = SecretKey::new(&mut secp256k1::rand::rng());
+        let public_key = PublicKey::from_secret_key(&private_key);
 
         tracing::debug!("Private Key Hex: {:?}", private_key);
         tracing::debug!("Public Key Hex: {:?}", public_key);
@@ -168,23 +168,19 @@ impl Account {
     /// Sign a message with the private key
     #[allow(dead_code)]
     pub fn sign_message(&self, message: &[u8], private_key: &SecretKey) -> Vec<u8> {
-        let secp = Secp256k1::new();
-        let digest = sha256::Hash::hash(message);
-        let message = Message::from_digest(digest.to_byte_array());
+        let message = Message::from_digest(Sha256::digest(message).into());
 
-        let sig = secp.sign_ecdsa(&message, private_key);
+        let sig = ecdsa::sign(message, private_key);
         sig.serialize_compact().to_vec()
     }
 
     /// Verify a message with the public key
     #[allow(dead_code)]
     pub fn verfiy_signature(public_key: &PublicKey, message: &[u8], signature: &[u8]) -> bool {
-        let secp = Secp256k1::new();
-        let digest = sha256::Hash::hash(message);
-        let message = Message::from_digest(digest.to_byte_array());
+        let message = Message::from_digest(Sha256::digest(message).into());
 
         let signature =
-            secp256k1::ecdsa::Signature::from_compact(signature).expect("Invalid signature format");
-        secp.verify_ecdsa(&message, &signature, public_key).is_ok()
+            ecdsa::Signature::from_compact(signature).expect("Invalid signature format");
+        ecdsa::verify(&signature, message, public_key).is_ok()
     }
 }
