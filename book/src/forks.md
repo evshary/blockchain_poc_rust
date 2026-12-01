@@ -37,6 +37,18 @@ cargo run -- run-miner --blocks 1 --recipient carol --data-file branch-a.json --
 
 礦工啟動時可用 `--adopt-chain` 指定另一份快照。被捨棄分支上的簽章交易會按原本順序，依新鏈餘額、序號及佇列容量重新驗證。仍有效的交易回到佇列，等下一個區塊確認。分叉示範使用兩份檔案和一個對觀察節點提供快照的礦工。
 
-## 程式入口
+## 程式碼導讀
 
-從 `adopt_longer_chain` 看節點如何驗證候選鏈、找到共同祖先，以及辨識哪些交易離開了已確認的鏈。[blockchain.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/blockchain.rs)
+### 如何辨認共同祖先與被捨棄的區塊
+
+1. `adopt_longer_chain` 先比較長度。候選鏈和目前的鏈一樣長或更短時，保留目前的鏈。候選鏈較長時，仍須通過 `validate`。
+2. 兩份鏈的區塊從創世區塊開始配對。程式用 `zip` 逐塊對照，遇到第一個不同的區塊就停止。最後一個相同區塊的高度是 `common_height`。本章的 A、B 分支只共用創世區塊，因此共同高度是 0。
+3. 程式換上通過驗證的候選鏈，再從舊鏈分岔後的區塊取出簽章交易，放進 `ChainUpdate.orphaned_transactions`。獎勵與示範轉帳會隨舊分支離開已確認的帳本。
+
+這三步集中在 `Blockchain::adopt_longer_chain`。[blockchain.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/blockchain.rs)
+
+### 為什麼有些交易能重新排隊
+
+礦工用 `--adopt-chain` 採用新鏈時，`main` 將取出的簽章交易逐筆交給 `queue_transaction`，用新鏈的帳本重新檢查。如果新分支已確認相同序號，就會被拒絕。如果序號與可用餘額仍符合規則，且佇列仍有空間，交易便能等下一塊重新確認。`requeued=` 顯示成功排回的數量。[main.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/main.rs)
+
+觀察節點也使用 `adopt_longer_chain`。如果共同高度比原本的鏈尾高度低，`accept_snapshot` 印出 `Reorganized`，並依新分支重算餘額。本章只用沒有簽章的示範轉帳，因此 Bob 在 A 分支收到的 10 單位不會回到佇列，切換後的餘額為 0。[connection.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/connection.rs)

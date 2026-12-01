@@ -30,6 +30,17 @@ CLI 收到「Transaction queued for the next block」時，礦工已驗證簽章
 
 TCP 用交易請求位元組和長度前綴送出交易 JSON。Zenoh 對 `blockchain-poc/v1/transaction` 發送查詢，並把交易放入查詢的 payload。兩種方式都會收到礦工回覆。礦工將先前排隊的交易納入可用餘額與序號的檢查，依到達順序把交易寫進下一個區塊。觀察節點重驗區塊內的交易後，才更新已確認的餘額。簽章交易的授權資料也參與區塊雜湊。
 
-## 程式入口
+## 程式碼導讀
 
-從 `Ledger::apply_signed` 看簽章、序號與餘額的驗證規則。[transaction.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/transaction.rs)
+### 錢包怎麼產生一筆可驗證的交易
+
+`AccountManager` 建立或載入錢包，私鑰用來簽署，公鑰可用來驗證簽章。`Account::generate_address` 由公鑰推導地址。`send-transaction` 呼叫 `Transaction::signed`，組合待簽的發送地址、接收地址、金額和序號，再用 `Account::sign_message` 簽署。送往礦工的 `Authorization` 有序號、公鑰和簽章。[account.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/account.rs) [transaction.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/transaction.rs)
+
+### 排隊與入塊為什麼分開
+
+1. `connection::submit` 透過選定的通訊方式把交易送到礦工。`enqueue` 將兩種通訊收到的交易送進同一個礦工迴圈，並等礦工回覆接受或拒絕。
+2. `Blockchain::queue_transaction` 用 `ledger()` 從已確認的區塊重建帳本，再依序套用先前排隊的交易。新交易會以這份暫時計算的餘額與序號進行檢查，可以抓到兩筆排隊交易合計超支的情況。
+3. `Ledger::apply_signed` 用公鑰比對發送地址並驗簽，確認序號是該發送者下一個可用序號，再檢查是否有足夠餘額。通過後才會扣款、入帳和記錄序號。排隊時這些變動只存在暫時帳本，所以 `follow` 上的已確認餘額還是 0。
+4. 礦工挖下一塊時，用 `std::mem::take` 取出待處理交易並清空佇列，將取出的交易寫入區塊。`Ledger::apply_block` 先處理挖礦獎勵與選用的示範轉帳，再用同一個 `apply_signed` 驗證簽章交易。觀察節點接受這個區塊所在的快照後，才會看到 Bob 的餘額變成 15。
+
+對照 `queue_transaction` 和 `validate`，可以看到礦工收件與觀察節點重驗都重用同一份帳本規則。[blockchain.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/blockchain.rs) [transaction.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/transaction.rs) [connection.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/connection.rs)

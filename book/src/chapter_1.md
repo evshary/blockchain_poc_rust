@@ -42,8 +42,23 @@ cargo run -- --transport tcp follow --balance bob
 
 觀察節點先確認快照比本機鏈長，再從創世區塊依序檢查前一區塊的雜湊、時間戳記與交易規則。節點用每個區塊附帶的 nonce 重算雜湊，確認它符合工作量條件，也與區塊宣告的雜湊相符。全部通過後，節點才更新本機鏈並重算餘額。每筆轉入增加餘額，轉出減少餘額。
 
-## 程式入口
+## 程式碼導讀
 
-先從 `main` 和 `mine_blocks` 看礦工何時挖礦與更新快照。[main.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/main.rs)
+### 從指令走到挖礦迴圈
 
-再從 `mine_next_block` 看區塊如何接到鏈尾，從 `find_proof_of_work` 看礦工如何逐個嘗試 nonce。[blockchain.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/blockchain.rs) [consensus.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/consensus.rs)
+`main` 根據子指令決定角色。`run-miner` 建立礦工狀態，啟動通訊服務，再進入 `mine_blocks`。`follow` 則進入觀察節點的收取迴圈。礦工用 `tokio::select!` 等待兩類事件：計時器觸發就挖區塊，收到使用者交易就交給佇列。挖完指定數量後，計時器分支停用，網路仍取得最後一份快照。[main.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/main.rs)
+
+### 區塊如何接到鏈尾
+
+`Blockchain` 把區塊依高度放在 `Vec<Block>`。索引 0 是 `Block::genesis()`，所以鏈的高度是區塊數減一。`mine_next_block` 先用 `tip()` 讀取鏈尾，將它的雜湊寫入新區塊的 `prev_hash`，依序放入獎勵、選用的示範轉帳和待處理交易。以下兩行是把候選區塊變成鏈的一部分的地方。[blockchain.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/blockchain.rs)
+
+```rust,ignore
+consensus::find_proof_of_work(&mut block);
+self.0.push(block);
+```
+
+`block_hash` 用固定的欄位順序編碼時間戳記、前一個雜湊、nonce 與交易。有簽章交易時，授權資料也會參與雜湊。`hash` 欄位存的是計算結果，重算時只使用上述輸入。`find_proof_of_work` 從 nonce 0 開始嘗試，雜湊符合 `000` 開頭時填入 `block.hash` 並返回。因此礦工需要反覆嘗試，驗證者只須拿區塊附帶的 nonce 計算一次。[consensus.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/consensus.rs)
+
+### 觀察節點如何重驗收到的資料
+
+`Blockchain::validate` 先檢查高度上限與創世區塊，再用 `windows(2)` 依次取得相鄰的區塊。對每組 `[前一塊, 目前這塊]`，`valid_successor` 檢查前一個雜湊是否吻合、時間有無倒退，以及 `verify_proof_of_work` 是否成功。最後用 `ledger()` 從頭重播交易，驗證獎勵、簽章與餘額。這些檢查都通過後，觀察節點才會接受候選鏈並印出 `Synced`。[blockchain.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/blockchain.rs) [connection.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/connection.rs)

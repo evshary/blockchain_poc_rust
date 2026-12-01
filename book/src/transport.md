@@ -43,6 +43,17 @@ cargo run -- --transport tcp follow --connect MINER_IP:8080 --balance bob
 
 比對兩端同高度的雜湊，並確認 Bob 的餘額是該高度乘以 10。暫時中斷網路再恢復時，讓礦工與觀察節點繼續執行。觀察節點重新收到快照後，會追上礦工的高度。
 
-## 程式入口
+## 程式碼導讀
 
-對照 `MinerConnection::serve` 和 `follow` 的 TCP、Zenoh 分支。兩種方式收到的快照都交給 `accept_snapshot`。[connection.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/connection.rs)
+### 挖礦與通訊如何交換資料
+
+`mine_blocks` 挖出新區塊後，用 `serde_json::to_vec` 將整條鏈轉成 JSON 位元組，再用 `snapshots.send_replace(snapshot)` 更新 Tokio 的 `watch` channel。可以把它理解成兩段程式共用的「最新快照」欄位：挖礦端寫入，通訊端讀取。新值取代舊值，因此觀察節點可能跨過中間的高度，直接同步到收到的較新快照。[main.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/main.rs)
+
+### 切換的程式在哪裡
+
+1. `MinerConnection::bind` 根據 `Transport` 建立 `TcpListener` 或 Zenoh session。`MinerConnection::serve` 使用已開啟的端點提供快照。
+2. TCP 分支由觀察節點的 `read_tcp_snapshot` 發起連線並送出快照請求。礦工的 `handle_tcp_request` 讀取請求，再透過 `write_frame` 回傳長度與內容。觀察節點的 `read_frame` 會先檢查長度是否在上限內，再配置記憶體讀取內容。
+3. Zenoh 分支由礦工定期發布目前快照。觀察節點在 `follow` 訂閱同一個鍵，用 `recv_async` 等待發布的資料。
+4. 兩個分支都將收到的位元組交給 `accept_snapshot`。這裡才把 JSON 還原成 `Blockchain`，交給鏈本身驗證及選擇候選鏈。
+
+從 `follow` 讀起，可以直接對照兩個分支如何取得相同的資料，再找到共用的驗證入口。[connection.rs](https://github.com/evshary/blockchain_poc_rust/blob/main/src/connection.rs)
