@@ -1,4 +1,11 @@
-use std::{net::SocketAddr, process::Stdio, time::Duration};
+use std::{
+    fs,
+    net::SocketAddr,
+    path::PathBuf,
+    process::Stdio,
+    sync::atomic::{AtomicUsize, Ordering},
+    time::Duration,
+};
 
 use tokio::{
     io::{self, AsyncBufRead, AsyncBufReadExt, BufReader},
@@ -101,6 +108,86 @@ async fn check_reconnection(transport: &str) {
     let synced = wait_for_line(&mut output, "Synced height=9 hash=").await;
     reconnected.abort();
     assert_eq!(synced, final_block.split_ascii_whitespace().next().unwrap());
+}
+
+#[tokio::test]
+async fn tcp_confirms_a_signed_transfer() {
+    check_signed_transfer("tcp").await;
+}
+
+#[tokio::test]
+async fn zenoh_confirms_a_signed_transfer() {
+    check_signed_transfer("zenoh").await;
+}
+
+async fn check_signed_transfer(transport: &str) {
+    let directory = TestDirectory::new();
+    let wallet = node(transport)
+        .current_dir(&directory.0)
+        .args(["create-wallet", "alice"])
+        .output()
+        .await
+        .unwrap();
+    assert!(wallet.status.success());
+
+    let address = available_address().await.to_string();
+    let mut miner = node(transport)
+        .current_dir(&directory.0)
+        .args(["run-miner", "alice", "--listen", &address, "--blocks", "8"])
+        .spawn()
+        .unwrap();
+    let mut miner_output = BufReader::new(miner.stdout.take().unwrap());
+    wait_for_line(&mut miner_output, "Mined height=1 hash=").await;
+
+    let mut observer = node(transport)
+        .args(["follow", "--connect", &address, "--balance", "bob"])
+        .spawn()
+        .unwrap();
+    let mut output = BufReader::new(observer.stdout.take().unwrap());
+    assert_eq!(wait_for_line(&mut output, "Balance bob: ").await, "0");
+
+    let sent = node(transport)
+        .current_dir(&directory.0)
+        .args([
+            "send-transaction",
+            "alice",
+            "bob",
+            "15",
+            "1",
+            "--connect",
+            &address,
+        ])
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        sent.status.success(),
+        "{}",
+        String::from_utf8_lossy(&sent.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&sent.stdout).trim(),
+        "Transaction queued for the next block"
+    );
+    wait_for_line(&mut output, "Balance bob: 15").await;
+}
+
+struct TestDirectory(PathBuf);
+
+impl TestDirectory {
+    fn new() -> Self {
+        static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("blockchain-poc-{}-{id}", std::process::id()));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for TestDirectory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
 }
 
 async fn available_address() -> SocketAddr {

@@ -4,17 +4,28 @@ use clap::ValueEnum;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
-    sync::watch,
+    sync::{mpsc, oneshot, watch},
     time::{self, MissedTickBehavior},
 };
 
-use crate::blockchain::Blockchain;
+use crate::{blockchain::Blockchain, transaction::Transaction};
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 const KEY: &str = "blockchain-poc/v1/chain";
+const TRANSACTION_KEY: &str = "blockchain-poc/v1/transaction";
+const SNAPSHOT_REQUEST: u8 = 0;
+const TRANSACTION_REQUEST: u8 = 1;
+const MAX_TRANSACTION_BYTES: usize = 1024;
 const MAX_SNAPSHOT_BYTES: usize = 1024 * 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(2);
+
+type SubmissionResult = std::result::Result<(), String>;
+
+pub struct Submission {
+    pub transaction: Transaction,
+    pub reply: oneshot::Sender<SubmissionResult>,
+}
 
 #[derive(Clone, Copy, ValueEnum)]
 pub enum Transport {
@@ -26,6 +37,7 @@ pub async fn serve(
     transport: Transport,
     address: SocketAddr,
     snapshots: watch::Receiver<Vec<u8>>,
+    submissions: mpsc::Sender<Submission>,
 ) -> Result<()> {
     match transport {
         Transport::Tcp => {
@@ -33,27 +45,42 @@ pub async fn serve(
             println!("TCP listening on {address}");
             loop {
                 let (mut stream, peer) = listener.accept().await?;
-                let bytes = snapshots.borrow().clone();
-                if let Err(error) = time::timeout(IO_TIMEOUT, async {
-                    stream.write_u32(bytes.len() as u32).await?;
-                    stream.write_all(&bytes).await
-                })
+                if let Err(error) = time::timeout(
+                    IO_TIMEOUT,
+                    handle_tcp_request(&mut stream, &snapshots, &submissions),
+                )
                 .await
                 .unwrap_or_else(|error| Err(error.into()))
                 {
-                    tracing::warn!(%peer, %error, "could not send snapshot");
+                    tracing::warn!(%peer, %error, "could not handle TCP request");
                 }
             }
         }
         Transport::Zenoh => {
             let session = zenoh_session(address, "listen/endpoints").await?;
             let publisher = session.declare_publisher(KEY).await?;
+            let transactions = session.declare_queryable(TRANSACTION_KEY).await?;
             println!("Zenoh listening on tcp/{address}");
             let mut interval = snapshot_interval();
             loop {
-                interval.tick().await;
-                let bytes = snapshots.borrow().clone();
-                publisher.put(bytes).await?;
+                tokio::select! {
+                    _ = interval.tick() => {
+                        let bytes = snapshots.borrow().clone();
+                        publisher.put(bytes).await?;
+                    }
+                    query = transactions.recv_async() => {
+                        let query = query?;
+                        let result = match query.payload() {
+                            Some(payload) if payload.len() <= MAX_TRANSACTION_BYTES => {
+                                enqueue(&payload.to_bytes(), &submissions).await
+                            }
+                            _ => Err("missing or oversized transaction".to_owned()),
+                        };
+                        if let Err(error) = query.reply(TRANSACTION_KEY, serde_json::to_vec(&result)?).await {
+                            tracing::warn!(%error, "could not reply to transaction");
+                        }
+                    }
+                }
             }
         }
     }
@@ -93,13 +120,89 @@ pub async fn follow(
     }
 }
 
+pub async fn submit(transport: Transport, address: SocketAddr, tx: &Transaction) -> Result<()> {
+    let bytes = serde_json::to_vec(tx)?;
+    let reply = match transport {
+        Transport::Tcp => {
+            time::timeout(IO_TIMEOUT, async {
+                let mut stream = TcpStream::connect(address).await?;
+                stream.write_u8(TRANSACTION_REQUEST).await?;
+                write_frame(&mut stream, &bytes).await?;
+                read_frame(&mut stream, MAX_TRANSACTION_BYTES).await
+            })
+            .await??
+        }
+        Transport::Zenoh => {
+            let session = zenoh_session(address, "connect/endpoints").await?;
+            let replies = session
+                .get(TRANSACTION_KEY)
+                .payload(bytes)
+                .timeout(IO_TIMEOUT)
+                .await?;
+            replies
+                .recv_async()
+                .await
+                .map_err(|_| "no miner replied to the transaction")?
+                .into_result()
+                .map_err(|_| "miner returned a Zenoh query error")?
+                .payload()
+                .to_bytes()
+                .into_owned()
+        }
+    };
+    serde_json::from_slice::<SubmissionResult>(&reply)?.map_err(Into::into)
+}
+
+async fn handle_tcp_request(
+    stream: &mut TcpStream,
+    snapshots: &watch::Receiver<Vec<u8>>,
+    submissions: &mpsc::Sender<Submission>,
+) -> io::Result<()> {
+    let bytes = match stream.read_u8().await? {
+        SNAPSHOT_REQUEST => snapshots.borrow().clone(),
+        TRANSACTION_REQUEST => {
+            let request = read_frame(stream, MAX_TRANSACTION_BYTES).await?;
+            serde_json::to_vec(&enqueue(&request, submissions).await)?
+        }
+        _ => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "unknown request",
+            ))
+        }
+    };
+    write_frame(stream, &bytes).await
+}
+
+async fn enqueue(bytes: &[u8], submissions: &mpsc::Sender<Submission>) -> SubmissionResult {
+    let transaction = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
+    let (reply, response) = oneshot::channel();
+    submissions
+        .send(Submission { transaction, reply })
+        .await
+        .map_err(|_| "miner is unavailable".to_owned())?;
+    response
+        .await
+        .map_err(|_| "miner is unavailable".to_owned())?
+}
+
 async fn read_tcp_snapshot(address: SocketAddr) -> io::Result<Vec<u8>> {
     let mut stream = TcpStream::connect(address).await?;
+    stream.write_u8(SNAPSHOT_REQUEST).await?;
+    read_frame(&mut stream, MAX_SNAPSHOT_BYTES).await
+}
+
+async fn write_frame(stream: &mut TcpStream, bytes: &[u8]) -> io::Result<()> {
+    stream.write_u32(bytes.len() as u32).await?;
+    stream.write_all(bytes).await
+}
+
+async fn read_frame(stream: &mut TcpStream, max_bytes: usize) -> io::Result<Vec<u8>> {
     let len = stream.read_u32().await? as usize;
-    if len > MAX_SNAPSHOT_BYTES {
+    if len > max_bytes {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "snapshot exceeds size limit",
+            "frame exceeds size limit",
         ));
     }
 
@@ -152,28 +255,31 @@ fn accept_snapshot(chain: &mut Blockchain, bytes: &[u8], balance_address: Option
 
 #[cfg(test)]
 mod tests {
-    use tokio::{io::AsyncWriteExt, net::TcpListener};
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
 
-    use super::{accept_snapshot, read_tcp_snapshot, MAX_SNAPSHOT_BYTES};
+    use super::{accept_snapshot, read_tcp_snapshot, MAX_SNAPSHOT_BYTES, SNAPSHOT_REQUEST};
     use crate::blockchain::Blockchain;
 
     #[test]
     fn accepts_only_valid_extensions() {
         let mut observer = Blockchain::new();
         let mut miner = Blockchain::new();
-        miner.mine_next_block("alice", Some("bob"));
+        miner.mine_next_block("alice", Some("bob"), Vec::new());
         accept_snapshot(&mut observer, &serde_json::to_vec(&miner).unwrap(), None);
         assert_eq!(observer.height(), 1);
         assert_eq!(observer.balance("bob"), 10);
 
         let mut fork = Blockchain::new();
-        fork.mine_next_block("carol", None);
-        fork.mine_next_block("carol", None);
+        fork.mine_next_block("carol", None, Vec::new());
+        fork.mine_next_block("carol", None, Vec::new());
         assert!(fork.validate());
         accept_snapshot(&mut observer, &serde_json::to_vec(&fork).unwrap(), None);
         assert_eq!(observer.tip().hash, miner.tip().hash);
 
-        miner.mine_next_block("alice", None);
+        miner.mine_next_block("alice", None, Vec::new());
         let mut invalid = serde_json::to_value(&miner).unwrap();
         invalid[2]["hash"] = serde_json::json!("000bad");
         accept_snapshot(&mut observer, &serde_json::to_vec(&invalid).unwrap(), None);
@@ -190,6 +296,7 @@ mod tests {
         let address = listener.local_addr().unwrap();
         let send = async {
             let (mut stream, _) = listener.accept().await.unwrap();
+            assert_eq!(stream.read_u8().await.unwrap(), SNAPSHOT_REQUEST);
             stream.write_u32(2).await.unwrap();
             stream.write_all(b"[]").await.unwrap();
         };
@@ -204,6 +311,7 @@ mod tests {
         let address = listener.local_addr().unwrap();
         let send = async {
             let (mut stream, _) = listener.accept().await.unwrap();
+            assert_eq!(stream.read_u8().await.unwrap(), SNAPSHOT_REQUEST);
             stream
                 .write_u32(MAX_SNAPSHOT_BYTES as u32 + 1)
                 .await

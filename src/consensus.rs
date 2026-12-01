@@ -6,16 +6,28 @@ const WORK_PREFIX: &str = "000";
 
 // The stored hash is the result of this calculation, so it is excluded from the input.
 pub fn block_hash(block: &Block) -> String {
-    let data = bincode::serde::encode_to_vec(
-        (
-            block.timestamp,
-            &block.prev_hash,
-            block.nonce,
-            &block.transactions,
-        ),
+    let transactions: Vec<_> = block
+        .transactions
+        .iter()
+        .map(|tx| (&tx.sender, &tx.receiver, tx.amount))
+        .collect();
+    let mut data = bincode::serde::encode_to_vec(
+        (block.timestamp, &block.prev_hash, block.nonce, transactions),
         bincode::config::legacy(),
     )
     .expect("block fields are serializable");
+
+    // Keep the original bytes for demo blocks. Signed blocks also commit to authorization.
+    let authorizations: Vec<_> = block
+        .transactions
+        .iter()
+        .enumerate()
+        .filter_map(|(index, tx)| tx.authorization.as_ref().map(|auth| (index as u64, auth)))
+        .collect();
+    if !authorizations.is_empty() {
+        bincode::serde::encode_into_std_write(authorizations, &mut data, bincode::config::legacy())
+            .expect("authorizations are serializable");
+    }
     hex::encode(Sha256::digest(data))
 }
 

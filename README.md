@@ -40,7 +40,7 @@ cargo run -- --transport zenoh follow --balance bob
 - [計算與驗證工作量證明](src/consensus.rs) 的 `find_proof_of_work` 逐個嘗試 nonce。收到區塊的節點只需使用區塊已有的 nonce 重算一次。
 - [傳送與接收鏈快照](src/connection.rs) 的 `serve` 和 `follow` 根據 `--transport` 選擇通訊方式，再由共同的 `accept_snapshot` 驗證並更新本機鏈。
 
-每輪鏈資料保存在記憶體，可挖 1 到 100 個區塊，預設 20 個。本範例採單一礦工模型，交易限挖礦獎勵及選用的示範轉帳。可用 `cargo run -- create-wallet alice` 建立本機錢包，再指定 `run-miner alice` 使用該錢包地址。錢包檔含未加密的私鑰，請使用示範用錢包。
+每輪鏈資料保存在記憶體，可挖 1 到 100 個區塊，預設 20 個。本範例採單一礦工模型，區塊包含挖礦獎勵，也可包含示範轉帳或錢包發出的簽章交易。可用 `cargo run -- create-wallet alice` 建立本機錢包，再指定 `run-miner alice` 使用該錢包地址。錢包檔含未加密的私鑰，請使用示範用錢包。
 
 執行 `cargo test` 會測試區塊與交易規則、TCP 訊框，以及兩種傳輸各自啟動礦工與觀察節點的同步流程。更完整的資料流見 [mdBook](book/src/chapter_1.md)。
 
@@ -49,3 +49,25 @@ cargo run -- --transport zenoh follow --balance bob
 在礦工所在的主機執行 `cargo run -- --transport tcp run-miner --listen 0.0.0.0:8080 --recipient bob`。在另一台主機執行 `cargo run -- --transport tcp follow --connect 礦工的IP:8080 --balance bob`，並將 `礦工的IP` 換成可連到該主機的 IP。要試 Zenoh 就在兩端一起換成 `--transport zenoh`。請在可信任的網路上執行示範，並讓兩端能透過指定的 TCP 埠通訊。
 
 比對兩端同高度的雜湊，並確認 Bob 的餘額是該高度乘以 10。暫時中斷網路再恢復時，讓礦工與觀察節點繼續執行。觀察節點重新收到快照後，會追上礦工的高度。
+
+## 送出一筆簽章交易
+
+先在專案目錄執行 `cargo run -- create-wallet alice`。關閉前一輪的節點，再用 Alice 的錢包挖礦。這輪會挖 60 個區塊，方便在挖礦期間送出交易，並以 `bob` 當接收地址。
+
+```sh
+cargo run -- --transport tcp run-miner alice --blocks 60
+```
+
+在第二個終端機追蹤 Bob 的餘額。第一個區塊確認後，Bob 的餘額為 0。
+
+```sh
+cargo run -- --transport tcp follow --balance bob
+```
+
+在第三個終端機從 Alice 轉出 15 單位。最後的 `1` 是 Alice 的第一筆交易序號，下一筆使用 `2`。
+
+```sh
+cargo run -- --transport tcp send-transaction alice bob 15 1
+```
+
+CLI 收到「Transaction queued for the next block」時，礦工已驗證簽章、序號和可用餘額，交易在佇列裡。礦工把交易放入下一個區塊後，觀察節點在驗證成功的高度印出 `Balance bob: 15`。重跑時可把三條指令一起換成 `--transport zenoh`。

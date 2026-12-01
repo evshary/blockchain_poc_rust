@@ -2,17 +2,19 @@ mod account;
 mod blockchain;
 mod connection;
 mod consensus;
+mod transaction;
 
 use std::net::SocketAddr;
 
 use account::AccountManager;
-use blockchain::{valid_address, Blockchain, MAX_MINED_BLOCKS};
+use blockchain::{Blockchain, MAX_MINED_BLOCKS};
 use clap::{Parser, Subcommand};
-use connection::{Result, Transport};
+use connection::{Result, Submission, Transport};
 use tokio::{
-    sync::watch::{self, Sender},
-    time::{self, Duration},
+    sync::{mpsc, watch},
+    time::{self, Duration, MissedTickBehavior},
 };
+use transaction::{valid_address, Transaction};
 
 /// Simulate a proof-of-work blockchain with a miner and observing nodes.
 #[derive(Parser)]
@@ -44,6 +46,16 @@ enum Commands {
         /// Include a demo transfer of 10 units to this address in every block.
         #[arg(long)]
         recipient: Option<String>,
+    },
+    /// Sign a transfer with a local wallet and submit it to the miner.
+    SendTransaction {
+        account: String,
+        recipient: String,
+        amount: u64,
+        /// First transfer from a wallet uses 1, then 2, and so on.
+        sequence: u64,
+        #[arg(short, long, default_value = "127.0.0.1:8080")]
+        connect: SocketAddr,
     },
     /// Receive and validate the miner's chain.
     Follow {
@@ -86,10 +98,31 @@ async fn main() -> Result<()> {
 
             let chain = Blockchain::new();
             let (sender, snapshots) = watch::channel(serde_json::to_vec(&chain)?);
+            let (submissions, requests) = mpsc::channel(8);
             tokio::try_join!(
-                connection::serve(args.transport, listen, snapshots),
-                mine_blocks(chain, &miner, recipient.as_deref(), blocks, sender),
+                connection::serve(args.transport, listen, snapshots, submissions),
+                mine_blocks(
+                    chain,
+                    &miner,
+                    recipient.as_deref(),
+                    blocks,
+                    sender,
+                    requests
+                ),
             )?;
+        }
+        Commands::SendTransaction {
+            account,
+            recipient,
+            amount,
+            sequence,
+            connect,
+        } => {
+            check_address(&recipient)?;
+            let wallet = AccountManager::load_account(account);
+            let tx = Transaction::signed(&wallet, &recipient, amount, sequence);
+            connection::submit(args.transport, connect, &tx).await?;
+            println!("Transaction queued for the next block");
         }
         Commands::Follow { connect, balance } => {
             connection::follow(args.transport, connect, balance.as_deref()).await?;
@@ -103,23 +136,41 @@ async fn mine_blocks(
     miner: &str,
     recipient: Option<&str>,
     count: u32,
-    snapshots: Sender<Vec<u8>>,
+    snapshots: watch::Sender<Vec<u8>>,
+    mut submissions: mpsc::Receiver<Submission>,
 ) -> Result<()> {
-    for _ in 0..count {
-        time::sleep(Duration::from_secs(1)).await;
-        chain.mine_next_block(miner, recipient);
-        snapshots.send_replace(serde_json::to_vec(&chain)?);
+    let delay = Duration::from_secs(1);
+    let mut interval = time::interval_at(time::Instant::now() + delay, delay);
+    interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut remaining = count;
+    let mut pending = Vec::new();
 
-        let block = chain.tip();
-        println!(
-            "Mined height={} hash={} prev_hash={} nonce={}",
-            chain.height(),
-            block.hash,
-            block.prev_hash,
-            block.nonce
-        );
+    loop {
+        tokio::select! {
+            _ = interval.tick(), if remaining > 0 => {
+                chain.mine_next_block(miner, recipient, std::mem::take(&mut pending));
+                remaining -= 1;
+                snapshots.send_replace(serde_json::to_vec(&chain)?);
+
+                let block = chain.tip();
+                println!(
+                    "Mined height={} hash={} prev_hash={} nonce={}",
+                    chain.height(), block.hash, block.prev_hash, block.nonce
+                );
+            }
+            submission = submissions.recv() => {
+                let Some(submission) = submission else {
+                    return Ok(());
+                };
+                let result = if remaining > 0 {
+                    chain.queue_transaction(&mut pending, submission.transaction)
+                } else {
+                    Err("miner has finished mining")
+                };
+                let _ = submission.reply.send(result.map_err(str::to_owned));
+            }
+        }
     }
-    Ok(())
 }
 
 fn check_address(address: &str) -> Result<()> {

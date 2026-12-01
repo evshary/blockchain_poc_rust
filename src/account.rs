@@ -122,7 +122,6 @@ impl Account {
         let private_key = SecretKey::new(&mut secp256k1::rand::rng());
         let public_key = PublicKey::from_secret_key(&private_key);
 
-        tracing::debug!("Private Key Hex: {:?}", private_key);
         tracing::debug!("Public Key Hex: {:?}", public_key);
 
         // Genearte address
@@ -166,21 +165,68 @@ impl Account {
     }
 
     /// Sign a message with the private key
-    #[allow(dead_code)]
-    pub fn sign_message(&self, message: &[u8], private_key: &SecretKey) -> Vec<u8> {
+    pub fn sign_message(&self, message: &[u8]) -> Vec<u8> {
         let message = Message::from_digest(Sha256::digest(message).into());
 
-        let sig = ecdsa::sign(message, private_key);
+        let sig = ecdsa::sign(message, &self.private_key);
         sig.serialize_compact().to_vec()
     }
 
     /// Verify a message with the public key
-    #[allow(dead_code)]
-    pub fn verfiy_signature(public_key: &PublicKey, message: &[u8], signature: &[u8]) -> bool {
+    pub fn verify_signature(public_key: &PublicKey, message: &[u8], signature: &[u8]) -> bool {
         let message = Message::from_digest(Sha256::digest(message).into());
 
-        let signature =
-            ecdsa::Signature::from_compact(signature).expect("Invalid signature format");
+        let Ok(signature) = ecdsa::Signature::from_compact(signature) else {
+            return false;
+        };
         ecdsa::verify(&signature, message, public_key).is_ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Account;
+    use crate::{blockchain::Blockchain, transaction::Transaction};
+
+    #[test]
+    fn queues_signed_transfers_in_order_and_reserves_funds() {
+        let wallet = Account::new("alice".to_owned());
+        let mut chain = Blockchain::new();
+        chain.mine_next_block(&wallet.address, None, Vec::new());
+        let mut pending = Vec::new();
+
+        let first = Transaction::signed(&wallet, "bob", 30, 1);
+        let mut tampered = first.clone();
+        tampered.amount = 31;
+        assert_eq!(
+            chain.queue_transaction(&mut pending, tampered),
+            Err("invalid signature")
+        );
+        assert_eq!(
+            chain.queue_transaction(&mut pending, Transaction::signed(&wallet, "bob", 51, 1)),
+            Err("insufficient balance")
+        );
+        chain
+            .queue_transaction(&mut pending, first.clone())
+            .unwrap();
+        assert_eq!(chain.balance("bob"), 0);
+        assert_eq!(
+            chain.queue_transaction(&mut pending, first.clone()),
+            Err("unexpected transaction sequence")
+        );
+        assert_eq!(
+            chain.queue_transaction(&mut pending, Transaction::signed(&wallet, "bob", 21, 2)),
+            Err("insufficient balance")
+        );
+        chain
+            .queue_transaction(&mut pending, Transaction::signed(&wallet, "bob", 20, 2))
+            .unwrap();
+        chain.mine_next_block("miner", None, pending);
+        assert!(chain.validate());
+        assert_eq!(chain.balance(&wallet.address), 0);
+        assert_eq!(chain.balance("bob"), 50);
+
+        chain.mine_next_block("miner", None, vec![first]);
+        assert!(!chain.validate());
     }
 }
