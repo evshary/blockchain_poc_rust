@@ -42,7 +42,7 @@ cargo run -- --transport zenoh follow --balance bob
 
 鏈資料預設保存在記憶體，可挖 1 到 100 個區塊，預設 20 個。本範例採單一礦工模型，區塊包含挖礦獎勵，也可包含示範轉帳或錢包發出的簽章交易。可用 `cargo run -- create-wallet alice` 建立本機錢包，再指定 `run-miner alice` 使用該錢包地址。錢包檔含未加密的私鑰，請使用示範用錢包。
 
-執行 `cargo test` 會測試區塊與交易規則、TCP 訊框，以及兩種傳輸各自啟動礦工與觀察節點的同步流程。更完整的資料流見 [mdBook](book/src/chapter_1.md)。
+執行 `cargo test --locked` 可驗證區塊與交易規則、兩種傳輸的同步與重連、簽章轉帳、存檔還原和鏈重組。更完整的資料流見 [mdBook](book/src/chapter_1.md)。各階段的驗收範圍見 [實作計畫](PLAN.md)。
 
 ## 在兩台主機上同步
 
@@ -81,3 +81,25 @@ cargo run -- run-miner --blocks 1 --recipient bob --data-file chain.json
 ```
 
 第二次會顯示 `Resumed height=1`，然後挖出高度 2。高度 2 的 `prev_hash` 會等於第一次印出的 `hash`。重新以 `cargo run -- follow --balance bob` 同步後，Bob 的餘額會是 20。請讓一個礦工使用一份資料檔。每輪的 `--blocks` 指本次新增的區塊數，整條鏈上限仍是 100 個挖出的區塊。
+
+## 觀察分叉與鏈重組
+
+在沒有 `branch-a.json` 和 `branch-b.json` 的目錄執行這組示範。先在第一個終端機挖一個區塊，然後在第二個終端機執行 `cargo run -- follow --balance bob`，看到 Bob 的餘額是 10。
+
+```sh
+cargo run -- run-miner --blocks 1 --recipient bob --data-file branch-a.json
+```
+
+停止第一個礦工，保持觀察節點運行。用另一個埠挖出第二條分支。這次把轉帳發給 Carol。等到高度 2 後停止這個礦工。
+
+```sh
+cargo run -- run-miner --listen 127.0.0.1:8081 --blocks 2 --recipient carol --data-file branch-b.json
+```
+
+在原本的埠啟動礦工，讓它採用較長的分支，再挖一個區塊。
+
+```sh
+cargo run -- run-miner --blocks 1 --recipient carol --data-file branch-a.json --adopt-chain branch-b.json
+```
+
+礦工會印出採用的高度、共同祖先高度和重新排隊的簽章交易數。觀察節點會印出 `Reorganized after height=0`，最後同步到高度 3，Bob 的餘額回到 0。兩條分支各自有效，但採用較長分支後，餘額會按該分支的交易重新計算。

@@ -42,6 +42,11 @@ impl Block {
 #[serde(transparent)]
 pub struct Blockchain(Vec<Block>);
 
+pub struct ChainUpdate {
+    pub common_height: usize,
+    pub orphaned_transactions: Vec<Transaction>,
+}
+
 impl Blockchain {
     pub fn new() -> Self {
         Self(vec![Block::genesis()])
@@ -84,8 +89,37 @@ impl Blockchain {
             && self.ledger().is_ok()
     }
 
-    pub fn extends(&self, previous: &Self) -> bool {
-        self.0.len() > previous.0.len() && self.0.starts_with(&previous.0)
+    /// Every mined block represents the same fixed difficulty in this demo.
+    pub fn adopt_longer_chain(
+        &mut self,
+        candidate: Self,
+    ) -> Result<Option<ChainUpdate>, &'static str> {
+        if candidate.0.len() <= self.0.len() {
+            return Ok(None);
+        }
+        if !candidate.validate() {
+            return Err("invalid chain snapshot");
+        }
+
+        let shared_blocks = self
+            .0
+            .iter()
+            .zip(&candidate.0)
+            .take_while(|(old, new)| old == new)
+            .count();
+        let previous = std::mem::replace(self, candidate);
+        let orphaned_transactions = previous
+            .0
+            .into_iter()
+            .skip(shared_blocks)
+            .flat_map(|block| block.transactions)
+            .filter(|tx| tx.authorization.is_some())
+            .collect();
+
+        Ok(Some(ChainUpdate {
+            common_height: shared_blocks - 1,
+            orphaned_transactions,
+        }))
     }
 
     pub fn height(&self) -> usize {
@@ -134,7 +168,7 @@ mod tests {
 
     #[test]
     fn mined_chain_round_trips_and_updates_balances() {
-        let genesis = Blockchain::new();
+        let mut observer = Blockchain::new();
         let mut chain = Blockchain::new();
         chain.mine_next_block("alice", Some("bob"), Vec::new());
         chain.mine_next_block("alice", None, Vec::new());
@@ -142,8 +176,11 @@ mod tests {
         let bytes = serde_json::to_vec(&chain).unwrap();
         let received: Blockchain = serde_json::from_slice(&bytes).unwrap();
         assert!(received.validate());
-        assert!(received.extends(&genesis));
-        assert!(!received.extends(&chain));
+        assert!(observer.adopt_longer_chain(chain).unwrap().is_some());
+        assert!(observer
+            .adopt_longer_chain(serde_json::from_slice(&bytes).unwrap())
+            .unwrap()
+            .is_none());
         assert_eq!(received.height(), 2);
         assert_eq!(received.balance("alice"), 90);
         assert_eq!(received.balance("bob"), 10);

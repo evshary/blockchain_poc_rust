@@ -238,15 +238,19 @@ fn accept_snapshot(chain: &mut Blockchain, bytes: &[u8], balance_address: Option
         }
     };
 
-    if !candidate.extends(chain) {
-        return;
+    let previous_height = chain.height();
+    match chain.adopt_longer_chain(candidate) {
+        Ok(Some(update)) => {
+            if update.common_height < previous_height {
+                println!("Reorganized after height={}", update.common_height);
+            }
+        }
+        Ok(None) => return,
+        Err(error) => {
+            tracing::warn!("{error}");
+            return;
+        }
     }
-    if !candidate.validate() {
-        tracing::warn!("invalid chain snapshot");
-        return;
-    }
-
-    *chain = candidate;
     println!("Synced height={} hash={}", chain.height(), chain.tip().hash);
     if let Some(address) = balance_address {
         println!("Balance {address}: {}", chain.balance(address));
@@ -264,7 +268,7 @@ mod tests {
     use crate::blockchain::Blockchain;
 
     #[test]
-    fn accepts_only_valid_extensions() {
+    fn adopts_only_a_valid_longer_branch() {
         let mut observer = Blockchain::new();
         let mut miner = Blockchain::new();
         miner.mine_next_block("alice", Some("bob"), Vec::new());
@@ -274,20 +278,20 @@ mod tests {
 
         let mut fork = Blockchain::new();
         fork.mine_next_block("carol", None, Vec::new());
-        fork.mine_next_block("carol", None, Vec::new());
-        assert!(fork.validate());
         accept_snapshot(&mut observer, &serde_json::to_vec(&fork).unwrap(), None);
         assert_eq!(observer.tip().hash, miner.tip().hash);
 
-        miner.mine_next_block("alice", None, Vec::new());
-        let mut invalid = serde_json::to_value(&miner).unwrap();
+        fork.mine_next_block("carol", None, Vec::new());
+        let mut invalid = serde_json::to_value(&fork).unwrap();
         invalid[2]["hash"] = serde_json::json!("000bad");
         accept_snapshot(&mut observer, &serde_json::to_vec(&invalid).unwrap(), None);
-        assert_eq!(observer.height(), 1);
-
-        accept_snapshot(&mut observer, &serde_json::to_vec(&miner).unwrap(), None);
-        assert_eq!(observer.height(), 2);
         assert_eq!(observer.tip().hash, miner.tip().hash);
+
+        accept_snapshot(&mut observer, &serde_json::to_vec(&fork).unwrap(), None);
+        assert_eq!(observer.height(), 2);
+        assert_eq!(observer.tip().hash, fork.tip().hash);
+        assert_eq!(observer.balance("bob"), 0);
+        assert_eq!(observer.balance("carol"), 100);
     }
 
     #[tokio::test]

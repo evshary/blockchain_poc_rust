@@ -14,6 +14,12 @@ pub fn load_or_create(path: &Path) -> Result<Blockchain> {
     }
 }
 
+pub fn load(path: &Path) -> Result<Blockchain> {
+    let bytes =
+        fs::read(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    decode_chain(path, &bytes)
+}
+
 fn decode_chain(path: &Path, bytes: &[u8]) -> Result<Blockchain> {
     let chain: Blockchain = serde_json::from_slice(bytes)
         .map_err(|error| format!("cannot decode {}: {error}", path.display()))?;

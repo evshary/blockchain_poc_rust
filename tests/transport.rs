@@ -10,7 +10,7 @@ use std::{
 use tokio::{
     io::{self, AsyncBufRead, AsyncBufReadExt, BufReader},
     net::{TcpListener, TcpStream},
-    process::Command,
+    process::{Child, Command},
     task::{JoinHandle, JoinSet},
     time::timeout,
 };
@@ -66,9 +66,9 @@ async fn zenoh_recovers_from_a_disconnected_link() {
 }
 
 async fn check_reconnection(transport: &str) {
-    let address = available_address().await;
     let link = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let link_address = link.local_addr().unwrap();
+    let address = available_address().await;
     let mut proxy = forward_connections(link, address);
 
     let mut miner = node(transport)
@@ -228,6 +228,117 @@ async fn miner_resumes_from_a_valid_chain_file() {
     assert!(!rejected.status.success());
     assert!(String::from_utf8_lossy(&rejected.stderr).contains("invalid blockchain"));
     assert_eq!(fs::read_to_string(data_file).unwrap(), "[]");
+}
+
+#[tokio::test]
+async fn miner_requeues_a_transfer_from_an_abandoned_branch() {
+    let directory = TestDirectory::new();
+    assert!(node("tcp")
+        .current_dir(&directory.0)
+        .args(["create-wallet", "alice"])
+        .output()
+        .await
+        .unwrap()
+        .status
+        .success());
+
+    let address = available_address().await.to_string();
+    let mut shared = start_branch(&directory, &address, "a.json", "1");
+    wait_for_line(
+        BufReader::new(shared.stdout.take().unwrap()),
+        "Mined height=1 hash=",
+    )
+    .await;
+    shared.kill().await.unwrap();
+    fs::copy(directory.0.join("a.json"), directory.0.join("b.json")).unwrap();
+
+    let mut first = start_branch(&directory, &address, "a.json", "3");
+    let mut first_output = BufReader::new(first.stdout.take().unwrap());
+    wait_for_line(&mut first_output, "TCP listening on ").await;
+    let sent = node("tcp")
+        .current_dir(&directory.0)
+        .args([
+            "send-transaction",
+            "alice",
+            "bob",
+            "15",
+            "1",
+            "--connect",
+            &address,
+        ])
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        sent.status.success(),
+        "{}",
+        String::from_utf8_lossy(&sent.stderr)
+    );
+    wait_for_line(&mut first_output, "Mined height=4 hash=").await;
+
+    let mut observer = node("tcp")
+        .args(["follow", "--connect", &address, "--balance", "bob"])
+        .spawn()
+        .unwrap();
+    let mut observation = BufReader::new(observer.stdout.take().unwrap());
+    wait_for_line(&mut observation, "Synced height=4 hash=").await;
+    assert_eq!(wait_for_line(&mut observation, "Balance bob: ").await, "15");
+    let other_address = available_address().await.to_string();
+    first.kill().await.unwrap();
+
+    let mut second = start_branch(&directory, &other_address, "b.json", "4");
+    let other_tip = wait_for_line(
+        BufReader::new(second.stdout.take().unwrap()),
+        "Mined height=5 hash=",
+    )
+    .await;
+    second.kill().await.unwrap();
+
+    let mut adopted = node("tcp")
+        .current_dir(&directory.0)
+        .args([
+            "run-miner",
+            "alice",
+            "--listen",
+            &address,
+            "--blocks",
+            "1",
+            "--data-file",
+            "a.json",
+            "--adopt-chain",
+            "b.json",
+        ])
+        .spawn()
+        .unwrap();
+    let mut adopted_output = BufReader::new(adopted.stdout.take().unwrap());
+    let hash = other_tip.split_ascii_whitespace().next().unwrap();
+    assert_eq!(
+        wait_for_line(&mut adopted_output, "Adopted height=5 hash=").await,
+        format!("{hash} common_height=1 requeued=1")
+    );
+    assert_eq!(
+        wait_for_line(&mut observation, "Reorganized after height=").await,
+        "1"
+    );
+    wait_for_line(&mut observation, "Synced height=6 hash=").await;
+    assert_eq!(wait_for_line(&mut observation, "Balance bob: ").await, "15");
+}
+
+fn start_branch(directory: &TestDirectory, address: &str, snapshot: &str, blocks: &str) -> Child {
+    node("tcp")
+        .current_dir(&directory.0)
+        .args([
+            "run-miner",
+            "alice",
+            "--listen",
+            address,
+            "--blocks",
+            blocks,
+            "--data-file",
+            snapshot,
+        ])
+        .spawn()
+        .unwrap()
 }
 
 struct TestDirectory(PathBuf);

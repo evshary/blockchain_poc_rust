@@ -5,10 +5,7 @@ mod consensus;
 mod storage;
 mod transaction;
 
-use std::{
-    net::SocketAddr,
-    path::{Path, PathBuf},
-};
+use std::{net::SocketAddr, path::PathBuf};
 
 use account::AccountManager;
 use blockchain::{Blockchain, MAX_MINED_BLOCKS};
@@ -53,6 +50,9 @@ enum Commands {
         /// Save confirmed blocks here and resume from this file if it exists.
         #[arg(long)]
         data_file: Option<PathBuf>,
+        /// Begin by adopting a longer chain from this snapshot.
+        #[arg(long, requires = "data_file")]
+        adopt_chain: Option<PathBuf>,
     },
     /// Sign a transfer with a local wallet and submit it to the miner.
     SendTransaction {
@@ -94,6 +94,7 @@ async fn main() -> Result<()> {
             blocks,
             recipient,
             data_file,
+            adopt_chain,
         } => {
             let miner = account.map_or_else(
                 || "alice".to_owned(),
@@ -104,35 +105,64 @@ async fn main() -> Result<()> {
                 check_address(address)?;
             }
 
-            let chain = match data_file.as_deref() {
-                Some(path) => storage::load_or_create(path)?,
-                None => Blockchain::new(),
+            let mut mining = MiningState {
+                chain: match data_file.as_deref() {
+                    Some(path) => storage::load_or_create(path)?,
+                    None => Blockchain::new(),
+                },
+                pending: Vec::new(),
+                data_file,
             };
-            if chain.height() + blocks as usize > MAX_MINED_BLOCKS as usize {
+            let update = match adopt_chain {
+                Some(path) => {
+                    let candidate = storage::load(&path)?;
+                    let update = mining
+                        .chain
+                        .adopt_longer_chain(candidate)?
+                        .ok_or("candidate chain must be longer than the local chain")?;
+                    for tx in update.orphaned_transactions {
+                        if let Err(error) = mining.chain.queue_transaction(&mut mining.pending, tx)
+                        {
+                            tracing::debug!(%error, "orphaned transaction could not be requeued");
+                        }
+                    }
+                    Some(update.common_height)
+                }
+                None => None,
+            };
+            if mining.chain.height() + blocks as usize > MAX_MINED_BLOCKS as usize {
                 return Err(format!(
                     "chain height plus new blocks cannot exceed {MAX_MINED_BLOCKS}"
                 )
                 .into());
             }
-            if chain.height() > 0 {
+            let initial_snapshot = serde_json::to_vec(&mining.chain)?;
+            if let Some(common_height) = update {
+                mining.save(&initial_snapshot)?;
+                println!(
+                    "Adopted height={} hash={} common_height={common_height} requeued={}",
+                    mining.chain.height(),
+                    mining.chain.tip().hash,
+                    mining.pending.len()
+                );
+            } else if mining.chain.height() > 0 {
                 println!(
                     "Resumed height={} hash={}",
-                    chain.height(),
-                    chain.tip().hash
+                    mining.chain.height(),
+                    mining.chain.tip().hash
                 );
             }
-            let (sender, snapshots) = watch::channel(serde_json::to_vec(&chain)?);
+            let (sender, snapshots) = watch::channel(initial_snapshot);
             let (submissions, requests) = mpsc::channel(8);
             tokio::try_join!(
                 connection::serve(args.transport, listen, snapshots, submissions),
                 mine_blocks(
-                    chain,
+                    mining,
                     &miner,
                     recipient.as_deref(),
                     blocks,
                     sender,
                     requests,
-                    data_file.as_deref(),
                 ),
             )?;
         }
@@ -156,37 +186,48 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
+struct MiningState {
+    chain: Blockchain,
+    pending: Vec<Transaction>,
+    data_file: Option<PathBuf>,
+}
+
+impl MiningState {
+    fn save(&self, snapshot: &[u8]) -> Result<()> {
+        if let Some(path) = &self.data_file {
+            storage::save(path, snapshot)
+                .map_err(|error| format!("cannot save {}: {error}", path.display()))?;
+        }
+        Ok(())
+    }
+}
+
 async fn mine_blocks(
-    mut chain: Blockchain,
+    mut mining: MiningState,
     miner: &str,
     recipient: Option<&str>,
     count: u32,
     snapshots: watch::Sender<Vec<u8>>,
     mut submissions: mpsc::Receiver<Submission>,
-    data_file: Option<&Path>,
 ) -> Result<()> {
     let delay = Duration::from_secs(1);
     let mut interval = time::interval_at(time::Instant::now() + delay, delay);
     interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut remaining = count;
-    let mut pending = Vec::new();
 
     loop {
         tokio::select! {
             _ = interval.tick(), if remaining > 0 => {
-                chain.mine_next_block(miner, recipient, std::mem::take(&mut pending));
+                mining.chain.mine_next_block(miner, recipient, std::mem::take(&mut mining.pending));
                 remaining -= 1;
-                let snapshot = serde_json::to_vec(&chain)?;
-                if let Some(path) = data_file {
-                    storage::save(path, &snapshot)
-                        .map_err(|error| format!("cannot save {}: {error}", path.display()))?;
-                }
+                let snapshot = serde_json::to_vec(&mining.chain)?;
+                mining.save(&snapshot)?;
                 snapshots.send_replace(snapshot);
 
-                let block = chain.tip();
+                let block = mining.chain.tip();
                 println!(
                     "Mined height={} hash={} prev_hash={} nonce={}",
-                    chain.height(), block.hash, block.prev_hash, block.nonce
+                    mining.chain.height(), block.hash, block.prev_hash, block.nonce
                 );
             }
             submission = submissions.recv() => {
@@ -194,7 +235,7 @@ async fn mine_blocks(
                     return Ok(());
                 };
                 let result = if remaining > 0 {
-                    chain.queue_transaction(&mut pending, submission.transaction)
+                    mining.chain.queue_transaction(&mut mining.pending, submission.transaction)
                 } else {
                     Err("miner has finished mining")
                 };
